@@ -41,6 +41,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @carried_loads_preserve_addres
 // Reserving the next concat must not drain earlier global loads.
 // The loop consumes carried results with the waits required by their order.
 // ----
+  s_clause 2
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   global_load_b32 v3, v0, s[0:1] offset:8
@@ -140,6 +141,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @smem_result_reuse_requires_full
 // wide load's physical result after three younger requests therefore requires
 // a full drain, even though a positional remaining-count bound would be three.
 // ----
+  s_clause 2
   s_load_dwordx8 s[8:15], s[0:1], 0
   s_load_dword s2, s[0:1], 32
   s_load_dwordx2 s[4:5], s[0:1], 40
@@ -165,6 +167,7 @@ low.func.def schedule(locked) target<amdgpu.rdna3_5.core>(@target) @read_and_ove
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_waitcnt vmcnt(0) lgkmcnt(63)

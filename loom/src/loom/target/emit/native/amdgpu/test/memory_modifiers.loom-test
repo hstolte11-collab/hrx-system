@@ -255,6 +255,7 @@ low.func.def schedule(locked) target<amdgpu.rdna4.core>(@target) @scoped_address
   return
 }
 // ----
+  s_clause 1
   buffer_load_dword v1, v0, s[4:7], s0 offen offset:0 scope:SCOPE_DEV th:TH_LOAD_NT
   buffer_load_dword v4, v0, s[4:7], null offen offset:4096 scope:SCOPE_SYS th:TH_LOAD_BYPASS
   s_wait_loadcnt loadcnt(1)
@@ -262,6 +263,7 @@ low.func.def schedule(locked) target<amdgpu.rdna4.core>(@target) @scoped_address
   s_wait_loadcnt loadcnt(0)
   s_wait_storecnt storecnt(0)
   buffer_store_dword v4, v0, s[4:7], null offen offset:4096 scope:SCOPE_SYS th:TH_STORE_BYPASS
+  s_clause 1
   global_load_b32 v1, v0, s[2:3] offset:0 scope:SCOPE_DEV th:TH_LOAD_LU
   global_load_b32 v4, v[2:3], off offset:0 scope:SCOPE_SYS th:TH_LOAD_BYPASS
   s_wait_loadcnt loadcnt(1)
@@ -326,6 +328,7 @@ low.func.def schedule(locked) target<amdgpu.rdna4.core>(@target) @scalar_narrow_
 // ----
   s_load_u8 s2, s[0:1], 0
   s_wait_kmcnt kmcnt(0)
+  s_clause 1
   s_load_i16 s2, s[0:1], 12
   s_load_b96 s[4:6], s[0:1], 3430008
   s_endpgm

@@ -77,10 +77,13 @@ low.func.def target<amdgpu.rdna3.core>(@target) @loop_carried_lds_fragments_reta
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[24:27], v8 offset:0
   ds_read_b128 v[28:31], v8 offset:16
+  s_clause 1
   ds_read_b128 v[32:35], v8 offset:32
   ds_read_b128 v[36:39], v8 offset:48
+  s_clause 1
   ds_read_b128 v[40:43], v8 offset:64
   ds_read_b128 v[44:47], v8 offset:80
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -88,14 +91,18 @@ low.func.def target<amdgpu.rdna3.core>(@target) @loop_carried_lds_fragments_reta
   s_waitcnt vmcnt(63) lgkmcnt(4)
   v_wmma_f32_16x16x16_f16 v[0:7], v[24:31], v[16:23], v[0:7]
   s_waitcnt vmcnt(63) lgkmcnt(2)
-  s_delay_alu instid0(VALU_DEP_1) | instskip(SKIP_3) | instid1(VALU_DEP_1)
+  s_delay_alu instid0(VALU_DEP_1)
   v_wmma_f32_16x16x16_f16 v[0:7], v[32:39], v[16:23], v[0:7]
+  s_clause 1
   ds_read_b128 v[24:27], v8 offset:96
   ds_read_b128 v[28:31], v8 offset:112
   s_waitcnt vmcnt(63) lgkmcnt(2)
+  s_delay_alu instid0(VALU_DEP_1)
   v_wmma_f32_16x16x16_f16 v[0:7], v[40:47], v[16:23], v[0:7]
+  s_clause 1
   ds_read_b128 v[32:35], v8 offset:128
   ds_read_b128 v[36:39], v8 offset:144
+  s_clause 1
   ds_read_b128 v[40:43], v8 offset:160
   ds_read_b128 v[44:47], v8 offset:176
   s_cbranch_scc0 .Lbb3
@@ -153,6 +160,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @loop_entry_lds_wait_retains_you
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v2, v0 offset:0
   ds_read_b32 v3, v0 offset:4
   ds_read_b32 v0, v0 offset:8

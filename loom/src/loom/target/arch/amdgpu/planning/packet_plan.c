@@ -71,14 +71,19 @@ iree_status_t loom_amdgpu_packet_plan_build(
   if (*out_accepted && iree_status_is_ok(status)) {
     const iree_arena_checkpoint_t vopd_checkpoint =
         iree_arena_checkpoint_save(&transient_arena);
+    bool wait_plan_modified = false;
     status = loom_amdgpu_vopd_plan_build(
         schedule, allocation, processor_properties, &out_plan->address_state,
         &out_plan->wait_plan, &out_plan->wait_packets,
         options != NULL ? options->call_states
                         : (loom_amdgpu_call_state_provider_t){0},
         matrix_coexecution, arena, &transient_arena, outputs.vopd_rejections,
-        &out_plan->vopd_plan);
+        &wait_plan_modified, &out_plan->vopd_plan);
     iree_arena_checkpoint_restore(&vopd_checkpoint);
+    if (iree_status_is_ok(status) && wait_plan_modified) {
+      status = loom_amdgpu_wait_packet_plan_build(&out_plan->wait_plan, arena,
+                                                  &out_plan->wait_packets);
+    }
   }
   if (*out_accepted && iree_status_is_ok(status) &&
       matrix_coexecution != NULL) {
@@ -101,6 +106,15 @@ iree_status_t loom_amdgpu_packet_plan_build(
         &out_plan->vopd_plan, matrix_coexecution, matrix_results, arena,
         &transient_arena, outputs.wait_states, &out_plan->wait_states);
     iree_arena_checkpoint_restore(&wait_state_checkpoint);
+  }
+  if (*out_accepted && iree_status_is_ok(status)) {
+    const iree_arena_checkpoint_t clause_checkpoint =
+        iree_arena_checkpoint_save(&transient_arena);
+    status = loom_amdgpu_clause_plan_build(
+        schedule, allocation, &out_plan->address_state, &out_plan->wait_plan,
+        &out_plan->wait_packets, &out_plan->wait_states, arena,
+        &transient_arena, &out_plan->clauses);
+    iree_arena_checkpoint_restore(&clause_checkpoint);
   }
   iree_arena_deinitialize(&transient_arena);
   iree_arena_deinitialize(&matrix_arena);

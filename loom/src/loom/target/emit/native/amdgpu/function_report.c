@@ -340,6 +340,10 @@ static iree_status_t loom_amdgpu_function_report_record_native_insertions(
         insertion_kind = LOOM_TARGET_COMPILE_REPORT_TARGET_INSERTION_OTHER;
         packet_key = IREE_SV("amdgpu.s_branch");
         break;
+      case LOOM_AMDGPU_NATIVE_INSERTION_S_CLAUSE:
+        insertion_kind = LOOM_TARGET_COMPILE_REPORT_TARGET_INSERTION_OTHER;
+        packet_key = IREE_SV("amdgpu.s_clause");
+        break;
       case LOOM_AMDGPU_NATIVE_INSERTION_NONE:
       default:
         IREE_ASSERT_UNREACHABLE(

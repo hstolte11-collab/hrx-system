@@ -367,6 +367,24 @@ static const loom_amdgpu_memory_cache_attr_field_t
             .value_offset =
                 offsetof(loom_amdgpu_memory_cache_policy_attrs_t, nt),
         },
+        {
+            .flag = LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_GLC,
+            .name = {.data = "glc", .size = 3},
+            .value_offset =
+                offsetof(loom_amdgpu_memory_cache_policy_attrs_t, glc),
+        },
+        {
+            .flag = LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_SLC,
+            .name = {.data = "slc", .size = 3},
+            .value_offset =
+                offsetof(loom_amdgpu_memory_cache_policy_attrs_t, slc),
+        },
+        {
+            .flag = LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_DLC,
+            .name = {.data = "dlc", .size = 3},
+            .value_offset =
+                offsetof(loom_amdgpu_memory_cache_policy_attrs_t, dlc),
+        },
 };
 
 static int64_t loom_amdgpu_memory_cache_attr_field_value(

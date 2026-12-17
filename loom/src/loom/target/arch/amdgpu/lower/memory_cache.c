@@ -215,6 +215,31 @@ loom_amdgpu_memory_cache_policy_resolve(
     out_attrs->flags |= LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_NT;
     out_attrs->nt = 1;
   }
+  if (iree_any_bit_set(row->attr_flags,
+                       LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_GLC) &&
+      (policy->cache_scope == LOOM_CACHE_SCOPE_SYSTEM ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_BYPASS)) {
+    out_attrs->flags |= LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_GLC;
+    out_attrs->glc = 1;
+  }
+  if (iree_any_bit_set(row->attr_flags,
+                       LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_SLC) &&
+      (policy->cache_temporal == LOOM_CACHE_TEMPORAL_NON_TEMPORAL ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_LAST_USE ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_NON_TEMPORAL_WRITEBACK ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_BYPASS)) {
+    out_attrs->flags |= LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_SLC;
+    out_attrs->slc = 1;
+  }
+  if (iree_any_bit_set(row->attr_flags,
+                       LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_DLC) &&
+      (policy->cache_scope == LOOM_CACHE_SCOPE_SYSTEM ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_NON_TEMPORAL ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_NON_TEMPORAL_WRITEBACK ||
+       policy->cache_temporal == LOOM_CACHE_TEMPORAL_BYPASS)) {
+    out_attrs->flags |= LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_DLC;
+    out_attrs->dlc = 1;
+  }
   return LOOM_AMDGPU_MEMORY_CACHE_POLICY_RESOLUTION_ENCODED;
 }
 

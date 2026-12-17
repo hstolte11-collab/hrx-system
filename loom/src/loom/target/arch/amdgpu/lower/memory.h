@@ -186,6 +186,9 @@ typedef uint32_t loom_amdgpu_memory_cache_policy_attr_flags_t;
 #define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_SCOPE ((uint32_t)1u << 0)
 #define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_TH ((uint32_t)1u << 1)
 #define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_NT ((uint32_t)1u << 2)
+#define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_GLC ((uint32_t)1u << 3)
+#define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_SLC ((uint32_t)1u << 4)
+#define LOOM_AMDGPU_MEMORY_CACHE_POLICY_ATTR_DLC ((uint32_t)1u << 5)
 
 typedef struct loom_amdgpu_memory_cache_policy_attrs_t {
   // Encoded attribute bits present for the selected descriptor-set encoding.
@@ -196,6 +199,12 @@ typedef struct loom_amdgpu_memory_cache_policy_attrs_t {
   int64_t th;
   // NT immediate value for GFX950 vector memory packets.
   int64_t nt;
+  // GLC immediate value for GFX11 vector memory packets.
+  int64_t glc;
+  // SLC immediate value for GFX11 vector memory packets.
+  int64_t slc;
+  // DLC immediate value for GFX11 vector memory packets.
+  int64_t dlc;
 } loom_amdgpu_memory_cache_policy_attrs_t;
 
 // Result of resolving an advisory source cache policy for a descriptor set.

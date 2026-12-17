@@ -258,10 +258,16 @@ AMDGPU_MEMORY_ORDERING_MODELS = (
 AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_SCOPE = "scope"
 AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_TH = "th"
 AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_NT = "nt"
+AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_GLC = "glc"
+AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_SLC = "slc"
+AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_DLC = "dlc"
 AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTRS = (
     AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_SCOPE,
     AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_TH,
     AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_NT,
+    AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_GLC,
+    AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_SLC,
+    AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_DLC,
 )
 
 AMDGPU_PROCESSOR_SCHEDULING_VALU_TRANS_USE_DEPCTR = 1 << 0
@@ -471,6 +477,7 @@ class AmdgpuVectorMemoryCachePolicyEncodingInfo:
 @dataclass(frozen=True, slots=True)
 class AmdgpuSoppOpcodeInfo:
     nop: int
+    clause: int
     delay_alu: int
     endpgm: int
     branch: int
@@ -480,6 +487,7 @@ class AmdgpuSoppOpcodeInfo:
 
 AMDGPU_SOPP_OPCODE_INFO_CDNA = AmdgpuSoppOpcodeInfo(
     nop=0x000,
+    clause=0x000,
     delay_alu=0x000,
     endpgm=0x001,
     branch=0x002,
@@ -489,6 +497,7 @@ AMDGPU_SOPP_OPCODE_INFO_CDNA = AmdgpuSoppOpcodeInfo(
 
 AMDGPU_SOPP_OPCODE_INFO_RDNA = AmdgpuSoppOpcodeInfo(
     nop=0x000,
+    clause=0x005,
     delay_alu=0x007,
     endpgm=0x030,
     branch=0x020,
@@ -1037,8 +1046,19 @@ AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ENCODING_INFOS: tuple[
     AmdgpuVectorMemoryCachePolicyEncodingInfo(
         encoding=AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ENCODING_GFX11_GLC_SLC_DLC,
         selected_key="memory_cache_policy.gfx11_glc_slc_dlc",
-        cache_scopes=("device",),
-        cache_temporals=("regular",),
+        cache_scopes=("device", "system"),
+        cache_temporals=(
+            "regular",
+            "non_temporal",
+            "last_use",
+            "non_temporal_writeback",
+            "bypass",
+        ),
+        attrs=(
+            AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_GLC,
+            AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_SLC,
+            AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ATTR_DLC,
+        ),
     ),
     AmdgpuVectorMemoryCachePolicyEncodingInfo(
         encoding=AMDGPU_VECTOR_MEMORY_CACHE_POLICY_ENCODING_GFX12_NV_SCOPE_TH,

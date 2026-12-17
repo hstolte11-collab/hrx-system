@@ -68,6 +68,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @nested_lds_copied(%address: r
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[4:7], v0 offset:0
   ds_read_b128 v[8:11], v0 offset:1024
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -79,6 +80,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @nested_lds_copied(%address: r
   v_mov_b32 v21, v9
   v_mov_b32 v22, v10
   v_mov_b32 v23, v11
+  s_clause 1
   ds_read_b128 v[8:11], v0 offset:2048
   ds_read_b128 v[12:15], v0 offset:3072
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -112,6 +114,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @nested_lds_alias(%address: re
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[4:7], v0 offset:0
   ds_read_b128 v[8:11], v0 offset:1024
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -123,6 +126,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @nested_lds_alias(%address: re
   v_mov_b32 v21, v9
   v_mov_b32 v22, v10
   v_mov_b32 v23, v11
+  s_clause 1
   ds_read_b128 v[8:11], v0 offset:2048
   ds_read_b128 v[12:15], v0 offset:3072
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -153,6 +157,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @flat_lds_alias(%address: reg<
 }
 
 // ----
+  s_clause 3
   ds_read_b128 v[16:19], v0 offset:0
   ds_read_b128 v[20:23], v0 offset:1024
   ds_read_b128 v[24:27], v0 offset:2048

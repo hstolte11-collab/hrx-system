@@ -393,6 +393,76 @@ def _s_trap_overlay() -> AmdgpuDescriptorOverlay:
     )
 
 
+_SLEEP_DURATION_IMMEDIATE = Immediate(
+    "duration",
+    ImmediateKind.UNSIGNED,
+    bit_width=7,
+    unsigned_max=(2**7) - 1,
+)
+
+_SETPRIO_IMMEDIATE = Immediate(
+    "priority",
+    ImmediateKind.UNSIGNED,
+    bit_width=2,
+    unsigned_max=(2**2) - 1,
+)
+
+_CLAUSE_LENGTH_MINUS_ONE_IMMEDIATE = Immediate(
+    "length_minus_one",
+    ImmediateKind.UNSIGNED,
+    bit_width=6,
+    unsigned_max=62,
+)
+
+
+def _s_sleep_overlay() -> AmdgpuDescriptorOverlay:
+    return AmdgpuDescriptorOverlay(
+        descriptor_key="amdgpu.s_sleep",
+        instruction_name="S_SLEEP",
+        mnemonic="s_sleep",
+        encoding_name="ENC_SOPP",
+        semantic_tag="control.sleep",
+        schedule_class=_SCHEDULE_MODE_CONTROL,
+        operands=(),
+        immediate_fields=("SIMM16",),
+        immediates=(_SLEEP_DURATION_IMMEDIATE,),
+        effects=(_CACHE_CONTROL_EFFECT,),
+        flags=(DescriptorFlag.SIDE_EFFECTING, DescriptorFlag.BARRIER),
+    )
+
+
+def _s_setprio_overlay() -> AmdgpuDescriptorOverlay:
+    return AmdgpuDescriptorOverlay(
+        descriptor_key="amdgpu.s_setprio",
+        instruction_name="S_SETPRIO",
+        mnemonic="s_setprio",
+        encoding_name="ENC_SOPP",
+        semantic_tag="control.setprio",
+        schedule_class=_SCHEDULE_MODE_CONTROL,
+        operands=(),
+        immediate_fields=("SIMM16",),
+        immediates=(_SETPRIO_IMMEDIATE,),
+        effects=(_CACHE_CONTROL_EFFECT,),
+        flags=(DescriptorFlag.SIDE_EFFECTING, DescriptorFlag.BARRIER),
+    )
+
+
+def _s_clause_overlay() -> AmdgpuDescriptorOverlay:
+    return AmdgpuDescriptorOverlay(
+        descriptor_key="amdgpu.s_clause",
+        instruction_name="S_CLAUSE",
+        mnemonic="s_clause",
+        encoding_name="ENC_SOPP",
+        semantic_tag="control.clause",
+        schedule_class=_SCHEDULE_MODE_CONTROL,
+        operands=(),
+        immediate_fields=("SIMM16",),
+        immediates=(_CLAUSE_LENGTH_MINUS_ONE_IMMEDIATE,),
+        effects=(_CACHE_CONTROL_EFFECT,),
+        flags=(DescriptorFlag.SIDE_EFFECTING, DescriptorFlag.BARRIER),
+    )
+
+
 def _s_set_vgpr_msb_descriptor() -> Descriptor:
     return Descriptor(
         key="amdgpu.s_set_vgpr_msb",
@@ -825,7 +895,10 @@ __all__ = (
     "_s_prefetch_overlay",
     "_s_sendmsg_overlay",
     "_s_sendmsg_rtn_overlay",
+    "_s_clause_overlay",
     "_s_sethalt_overlay",
+    "_s_setprio_overlay",
+    "_s_sleep_overlay",
     "_s_set_inst_prefetch_distance_overlay",
     "_s_set_vgpr_msb_descriptor",
     "_s_trap_overlay",

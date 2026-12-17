@@ -1027,6 +1027,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @smem_load_address_dependency_as
 
 // ----
   s_mov_b32 s4, 0
+  s_clause 3
   s_load_dwordx2 s[6:7], s[0:1], s4 offset:16
   s_load_dword s5, s[0:1], s4 offset:0
   s_load_dword s8, s[0:1], s4 offset:8
@@ -1250,6 +1251,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @explicit_lgkm_wait_keeps_vmem_p
 // no-wait for VMEM. A separate VMEM wait is required before the WMMA consumes
 // global-load operands.
 // ----
+  s_clause 1
   global_load_b128 v[8:11], v4, s[0:1] offset:0
   global_load_b128 v[12:15], v4, s[0:1] offset:16
   ds_read_b128 v[16:19], v4 offset:0

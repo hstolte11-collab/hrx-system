@@ -98,6 +98,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_wmma_concat_resourc
   v_lshlrev_b32 v0, 2, v0
   s_delay_alu instid0(VALU_DEP_2)
   v_lshlrev_b32 v1, 5, v1
+  s_clause 14
   global_load_b32 v8, v0, s[4:5] offset:0
   global_load_b32 v9, v0, s[4:5] offset:128
   global_load_b32 v10, v0, s[4:5] offset:256
@@ -113,6 +114,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_wmma_concat_resourc
   global_load_b32 v24, v1, s[2:3] offset:0
   global_load_b32 v25, v1, s[2:3] offset:4
   global_load_b32 v26, v1, s[2:3] offset:8
+  s_clause 8
   global_load_b32 v27, v1, s[2:3] offset:12
   global_load_b32 v28, v1, s[2:3] offset:16
   global_load_b32 v29, v1, s[2:3] offset:20
@@ -154,6 +156,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_wmma_half_result_st
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[16:19], v0 offset:0
   ds_read_b128 v[20:23], v0 offset:16
   s_waitcnt vmcnt(63) lgkmcnt(0)

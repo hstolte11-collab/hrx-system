@@ -26,6 +26,7 @@ _SOPP_INSTRUCTION_NAMES = (
     "S_BRANCH",
     "S_CBRANCH_SCC0",
     "S_CBRANCH_SCC1",
+    "S_CLAUSE",
     "S_DELAY_ALU",
     "S_ENDPGM",
     "S_NOP",
@@ -61,6 +62,7 @@ def _vendor_sopp_opcodes(
         raise ValueError(f"{xml_path}: expected {isa_info.isa_architecture_name} architecture id {isa_info.isa_architecture_id}, found {spec.architecture_name} architecture id {spec.architecture_id}")
     return AmdgpuSoppOpcodeInfo(
         nop=_default_sopp_opcode(spec, "S_NOP"),
+        clause=_default_sopp_opcode(spec, "S_CLAUSE", optional=True),
         delay_alu=_default_sopp_opcode(spec, "S_DELAY_ALU", optional=True),
         endpgm=_default_sopp_opcode(spec, "S_ENDPGM"),
         branch=_default_sopp_opcode(spec, "S_BRANCH"),

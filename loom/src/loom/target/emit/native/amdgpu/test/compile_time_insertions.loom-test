@@ -97,6 +97,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @local_load_assumptions(%address
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -119,6 +120,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @local_load_assumptions(%address
 }
 
 // ----
+0xBF850001
 0xD8D80000
 0x01000000
 0xD8D80004

@@ -83,6 +83,8 @@ typedef struct loom_amdgpu_assembly_packet_plan_state_t {
   const loom_amdgpu_wait_state_plan_t* wait_states;
   // VOPD plan used to replace paired descriptor packets.
   const loom_amdgpu_vopd_plan_t* vopd_plan;
+  // Hardware S_CLAUSE bursts emitted before contiguous memory-load runs.
+  const loom_amdgpu_clause_plan_t* clauses;
   // Next address-state transition to compare with the scheduled packet.
   iree_host_size_t next_address_state_index;
   // Next wait-packet row to compare with the current scheduled packet.
@@ -91,6 +93,8 @@ typedef struct loom_amdgpu_assembly_packet_plan_state_t {
   iree_host_size_t next_entry_wait_state_index;
   // Next wait-state row to compare with the current scheduled packet.
   iree_host_size_t next_wait_state_index;
+  // Next hardware S_CLAUSE row to compare with the current scheduled packet.
+  iree_host_size_t next_clause_index;
 } loom_amdgpu_assembly_packet_plan_state_t;
 
 typedef struct loom_amdgpu_assembly_traversal_state_t {
@@ -1681,6 +1685,28 @@ static iree_status_t loom_amdgpu_append_entry_wait_states_after_instruction(
   return iree_ok_status();
 }
 
+static iree_status_t loom_amdgpu_append_clause_before_packet(
+    void* user_data, const loom_native_assembly_packet_context_t* context) {
+  loom_amdgpu_assembly_emit_state_t* state =
+      (loom_amdgpu_assembly_emit_state_t*)user_data;
+  if (state->packet_plan.clauses == NULL ||
+      state->packet_plan.next_clause_index >=
+          state->packet_plan.clauses->clause_count) {
+    return iree_ok_status();
+  }
+  const loom_amdgpu_clause_t* clause =
+      &state->packet_plan.clauses->clauses[state->packet_plan.next_clause_index];
+  const loom_low_schedule_node_t* node = context->packet->node;
+  if (clause->block_index != node->block_index ||
+      clause->scheduled_ordinal != node->scheduled_ordinal) {
+    return iree_ok_status();
+  }
+  ++state->packet_plan.next_clause_index;
+  return iree_string_builder_append_format(context->builder,
+                                           "  s_clause %" PRIu8 "\n",
+                                           clause->length_minus_one);
+}
+
 static iree_status_t loom_amdgpu_append_insertions_before_packet(
     void* user_data, const loom_native_assembly_packet_context_t* context) {
   IREE_RETURN_IF_ERROR(loom_amdgpu_append_branch_groups_before_packet(
@@ -1689,7 +1715,9 @@ static iree_status_t loom_amdgpu_append_insertions_before_packet(
       loom_amdgpu_append_address_state_before_packet(user_data, context));
   IREE_RETURN_IF_ERROR(
       loom_amdgpu_append_wait_packets_before_packet(user_data, context));
-  return loom_amdgpu_append_wait_states_before_packet(user_data, context);
+  IREE_RETURN_IF_ERROR(
+      loom_amdgpu_append_wait_states_before_packet(user_data, context));
+  return loom_amdgpu_append_clause_before_packet(user_data, context);
 }
 
 static iree_string_view_t loom_amdgpu_copy_mnemonic(
@@ -3073,6 +3101,8 @@ iree_status_t loom_amdgpu_emit_assembly_fragment(
       packet_plan ? &packet_plan->wait_states : NULL;
   const loom_amdgpu_vopd_plan_t* vopd_plan =
       packet_plan ? &packet_plan->vopd_plan : NULL;
+  const loom_amdgpu_clause_plan_t* clauses =
+      packet_plan ? &packet_plan->clauses : NULL;
   const loom_amdgpu_instruction_layout_t* instruction_layout =
       options ? options->instruction_layout : NULL;
   const loom_amdgpu_function_return_mode_t return_mode =
@@ -3094,6 +3124,7 @@ iree_status_t loom_amdgpu_emit_assembly_fragment(
               .wait_packets = wait_packets,
               .wait_states = wait_states,
               .vopd_plan = vopd_plan,
+              .clauses = clauses,
               .next_wait_state_index =
                   wait_states != NULL ? wait_states->entry_state_count : 0,
           },
@@ -3134,6 +3165,10 @@ iree_status_t loom_amdgpu_emit_assembly_fragment(
                    wait_states->entry_state_count);
     IREE_ASSERT_EQ(emit_state.packet_plan.next_wait_state_index,
                    wait_states->state_count);
+  }
+  if (clauses != NULL) {
+    IREE_ASSERT_EQ(emit_state.packet_plan.next_clause_index,
+                   clauses->clause_count);
   }
   if (branch_layout != NULL) {
     IREE_ASSERT_EQ(emit_state.branches.next_edge_index,

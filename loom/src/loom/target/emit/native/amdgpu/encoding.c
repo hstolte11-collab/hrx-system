@@ -104,6 +104,8 @@ typedef struct loom_amdgpu_encode_packet_plan_state_t {
   const loom_amdgpu_wait_state_plan_t* wait_states;
   // Optional planned VOPD pairs consumed by packet index.
   const loom_amdgpu_vopd_plan_t* vopd_plan;
+  // Optional planned hardware S_CLAUSE insertions consumed in scheduled order.
+  const loom_amdgpu_clause_plan_t* clauses;
   // Next address-state transition to compare with the scheduled packet.
   iree_host_size_t next_address_state_index;
   // Next wait-packet row to compare with the current scheduled packet.
@@ -112,6 +114,8 @@ typedef struct loom_amdgpu_encode_packet_plan_state_t {
   iree_host_size_t next_entry_wait_state_index;
   // Next wait-state row to compare with the current scheduled packet.
   iree_host_size_t next_wait_state_index;
+  // Next hardware S_CLAUSE row to compare with the current scheduled packet.
+  iree_host_size_t next_clause_index;
 } loom_amdgpu_encode_packet_plan_state_t;
 
 typedef struct loom_amdgpu_encode_stream_output_t {
@@ -1951,13 +1955,57 @@ static iree_status_t loom_amdgpu_encode_address_state_before_packet(
   return iree_ok_status();
 }
 
+static bool loom_amdgpu_clause_matches_packet(
+    const loom_amdgpu_clause_t* clause, const loom_low_packet_view_t* packet) {
+  const loom_low_schedule_node_t* node = packet->node;
+  return clause->block_index == node->block_index &&
+         clause->scheduled_ordinal == node->scheduled_ordinal;
+}
+
+static bool loom_amdgpu_packet_starts_clause(
+    const loom_amdgpu_encode_state_t* state,
+    const loom_low_packet_view_t* packet) {
+  if (state->packet_plan.clauses == NULL ||
+      state->packet_plan.next_clause_index >=
+          state->packet_plan.clauses->clause_count) {
+    return false;
+  }
+  return loom_amdgpu_clause_matches_packet(
+      &state->packet_plan.clauses->clauses[state->packet_plan.next_clause_index],
+      packet);
+}
+
+static iree_status_t loom_amdgpu_encode_clause_before_packet(
+    loom_amdgpu_encode_state_t* state, const loom_low_packet_view_t* packet) {
+  if (!loom_amdgpu_packet_starts_clause(state, packet)) {
+    return iree_ok_status();
+  }
+  const loom_amdgpu_clause_t* clause =
+      &state->packet_plan.clauses->clauses[state->packet_plan.next_clause_index];
+  if (state->delay_builder != NULL) {
+    loom_amdgpu_delay_layout_end_span(state->delay_builder);
+  }
+  IREE_RETURN_IF_ERROR(loom_amdgpu_encode_sopp_simm16(
+      state, state->inputs.target->sopp.clause, clause->length_minus_one));
+  loom_amdgpu_record_native_insertion(
+      state, LOOM_AMDGPU_NATIVE_INSERTION_S_CLAUSE,
+      LOOM_AMDGPU_DESCRIPTOR_REF_NONE, clause->length_minus_one);
+  ++state->packet_plan.next_clause_index;
+  return iree_ok_status();
+}
+
 static iree_status_t loom_amdgpu_encode_packet(
     loom_amdgpu_encode_state_t* state, const loom_low_packet_view_t* packet) {
   IREE_RETURN_IF_ERROR(
       loom_amdgpu_encode_address_state_before_packet(state, packet));
   IREE_RETURN_IF_ERROR(
       loom_amdgpu_encode_wait_packets_before_packet(state, packet));
+  if (state->delay_builder != NULL &&
+      loom_amdgpu_packet_starts_clause(state, packet)) {
+    loom_amdgpu_delay_layout_end_span(state->delay_builder);
+  }
   IREE_RETURN_IF_ERROR(loom_amdgpu_encode_wait_states(state, packet, 0));
+  IREE_RETURN_IF_ERROR(loom_amdgpu_encode_clause_before_packet(state, packet));
   if (loom_low_packet_is_compile_time_only(packet) ||
       loom_amdgpu_wait_plan_elides_node(state->packet_plan.wait_plan,
                                         packet->node_index)) {
@@ -2133,6 +2181,7 @@ static iree_status_t loom_amdgpu_encode_instruction_stream_into_state(
       state->packet_plan.wait_states != NULL
           ? state->packet_plan.wait_states->entry_state_count
           : 0;
+  state->packet_plan.next_clause_index = 0;
   state->branches.measurement.edge_count = 0;
   state->branches.measurement.anchor_count = 0;
   state->branches.emission.next_edge_index = 0;
@@ -2141,6 +2190,7 @@ static iree_status_t loom_amdgpu_encode_instruction_stream_into_state(
          sizeof(state->traversal.pc_registers));
   IREE_RETURN_IF_ERROR(loom_amdgpu_encode_entry_moves(state));
   iree_host_size_t delay_span_cursor = 0;
+  iree_host_size_t clause_span_cursor = 0;
   for (iree_host_size_t block_index = 0;
        state->accepted && block_index < state->inputs.schedule->block_count;
        ++block_index) {
@@ -2173,7 +2223,10 @@ static iree_status_t loom_amdgpu_encode_instruction_stream_into_state(
           state->stream.length != packet_start &&
           loom_amdgpu_delay_layout_allows_island(state->delay_layout,
                                                  (uint32_t)packet_index,
-                                                 &delay_span_cursor)) {
+                                                 &delay_span_cursor) &&
+          loom_amdgpu_clause_plan_allows_island(state->packet_plan.clauses,
+                                                (uint32_t)packet_index,
+                                                &clause_span_cursor)) {
         IREE_ASSERT_LT(measurement->anchor_count, measurement->anchor_capacity);
         IREE_ASSERT_LE(packet_index, UINT32_MAX);
         measurement->anchors[measurement->anchor_count++] =
@@ -2204,6 +2257,10 @@ static iree_status_t loom_amdgpu_encode_instruction_stream_into_state(
     IREE_ASSERT_EQ(state->packet_plan.next_wait_state_index,
                    state->packet_plan.wait_states->state_count);
   }
+  if (state->packet_plan.clauses != NULL) {
+    IREE_ASSERT_EQ(state->packet_plan.next_clause_index,
+                   state->packet_plan.clauses->clause_count);
+  }
   if (state->branches.emission.layout != NULL) {
     IREE_ASSERT_EQ(state->branches.emission.next_edge_index,
                    state->branches.emission.layout->edge_count);
@@ -2233,6 +2290,8 @@ iree_status_t loom_amdgpu_encode_instruction_stream(
       packet_plan ? &packet_plan->wait_states : NULL;
   const loom_amdgpu_vopd_plan_t* vopd_plan =
       packet_plan ? &packet_plan->vopd_plan : NULL;
+  const loom_amdgpu_clause_plan_t* clauses =
+      packet_plan ? &packet_plan->clauses : NULL;
   const loom_amdgpu_encode_instruction_stream_flags_t flags =
       options ? options->flags
               : LOOM_AMDGPU_ENCODE_INSTRUCTION_STREAM_FLAG_NONE;
@@ -2306,6 +2365,7 @@ iree_status_t loom_amdgpu_encode_instruction_stream(
       .wait_packets = wait_packets,
       .wait_states = wait_states,
       .vopd_plan = vopd_plan,
+      .clauses = clauses,
   };
   loom_amdgpu_encode_state_t sizing_state = {
       .inputs = inputs,

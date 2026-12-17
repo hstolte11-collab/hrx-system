@@ -2580,6 +2580,7 @@ low.func.def target<amdgpu.rdna4.core>(@gfx12_target) @gfx12_smem_wide_loads(%ba
 // ----
   s_load_b96 s[8:10], s[0:1], s2 offset:4
   s_wait_kmcnt kmcnt(0)
+  s_clause 2
   s_buffer_load_b96 s[8:10], s[4:7], s2 offset:8
   s_buffer_load_b512 s[16:31], s[4:7], s2 offset:16
   s_load_i8 s3, s[0:1], s2 offset:20
@@ -2683,9 +2684,11 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_stress_fragment(%s0
 }
 
 // ----
+  s_clause 1
   buffer_load_dword v3, v2, s[4:7], s8 offen offset:4
   buffer_load_b128 v[4:7], v2, s[4:7], s8 offen offset:16
   v_add_u32 v0, v0, v1
+  s_clause 1
   s_buffer_load_dword s9, s[4:7], s8 offset:0
   s_load_dwordx2 s[10:11], s[0:1], s8 offset:16
   s_add_u32 s0, s2, s3
@@ -2724,6 +2727,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx_target) @gfx11_smem_wait_drains_cros
 }
 
 // ----
+  s_clause 1
   s_load_dword s5, s[0:1], s2 offset:0
   s_load_dword s6, s[0:1], s2 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -3227,6 +3231,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx_target) @wait_branch_arg_after_prior
 }
 
 // ----
+  s_clause 1
   buffer_load_dword v2, v0, s[4:7], s2 offen offset:0
   buffer_load_b128 v[4:7], v0, s[4:7], s2 offen offset:16
   s_cmp_lt_i32 s0, s1

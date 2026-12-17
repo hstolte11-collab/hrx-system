@@ -298,6 +298,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @copied_lane_completes_backedge(
   s_delay_alu instid0(SALU_CYCLE_1)
   s_cbranch_scc0 .Lbb4
 .Lbb2:
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:8
   global_load_b64 v[4:5], v0, s[0:1] offset:16
   v_mul_f32 v2, v3, v2
@@ -348,6 +349,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @reissued_result_stays_pending(%
   s_delay_alu instid0(SALU_CYCLE_1)
   s_cbranch_scc0 .Lbb4
 .Lbb2:
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
 .Lbb3:

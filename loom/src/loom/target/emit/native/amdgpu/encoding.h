@@ -40,6 +40,7 @@ typedef enum loom_amdgpu_native_insertion_kind_e {
   LOOM_AMDGPU_NATIVE_INSERTION_BRANCH_ISLAND_SKIP = 6,
   // An S_BRANCH implementing one branch-island hop.
   LOOM_AMDGPU_NATIVE_INSERTION_BRANCH_ISLAND_HOP = 7,
+  LOOM_AMDGPU_NATIVE_INSERTION_S_CLAUSE = 8,
 } loom_amdgpu_native_insertion_kind_t;
 
 // One target-owned instruction inserted while encoding a scheduled packet.

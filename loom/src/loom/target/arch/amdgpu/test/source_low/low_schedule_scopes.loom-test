@@ -148,6 +148,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @overlapping_scopes(%offset: r
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[2:3] offset:0
   s_waitcnt vmcnt(1) lgkmcnt(63)

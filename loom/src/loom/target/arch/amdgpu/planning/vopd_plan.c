@@ -52,14 +52,20 @@ typedef struct loom_amdgpu_vopd_visible_packet_t {
 } loom_amdgpu_vopd_visible_packet_t;
 
 typedef enum loom_amdgpu_vopd_packet_flag_bits_e {
-  // Packet has a native insertion point that prevents second-component fusion.
-  LOOM_AMDGPU_VOPD_PACKET_FLAG_INSERTION_BLOCKED = 1u << 0,
+  // Packet has a non-hoistable address-state insertion (e.g. s_set_vgpr_msb).
+  LOOM_AMDGPU_VOPD_PACKET_FLAG_ADDRESS_STATE_BLOCKED = 1u << 0,
+  // Packet has a planned wait packet before it (may be hoisted if memory-only).
+  LOOM_AMDGPU_VOPD_PACKET_FLAG_WAIT_PACKET_BLOCKED = 1u << 1,
+  // Packet has a non-hoistable ALU depctr wait packet before it.
+  LOOM_AMDGPU_VOPD_PACKET_FLAG_ALU_WAIT_BLOCKED = 1u << 2,
   // Packet has a planned ALU depctr wait before it.
-  LOOM_AMDGPU_VOPD_PACKET_FLAG_TRANS_RESULT_CLEAR = 1u << 1,
+  LOOM_AMDGPU_VOPD_PACKET_FLAG_TRANS_RESULT_CLEAR = 1u << 3,
   // Packet forwards dependencies without materializing a target packet.
-  LOOM_AMDGPU_VOPD_PACKET_FLAG_TRANSPARENT = 1u << 2,
+  LOOM_AMDGPU_VOPD_PACKET_FLAG_TRANSPARENT = 1u << 4,
 } loom_amdgpu_vopd_packet_flag_bits_t;
 typedef uint8_t loom_amdgpu_vopd_packet_flags_t;
+
+#define LOOM_AMDGPU_VOPD_PACKET_FLAG_INSERTION_BLOCKED           (LOOM_AMDGPU_VOPD_PACKET_FLAG_ADDRESS_STATE_BLOCKED |           LOOM_AMDGPU_VOPD_PACKET_FLAG_WAIT_PACKET_BLOCKED |             LOOM_AMDGPU_VOPD_PACKET_FLAG_ALU_WAIT_BLOCKED)
 
 typedef struct loom_amdgpu_vopd_plan_builder_t {
   // Schedule table being analyzed.
@@ -70,8 +76,12 @@ typedef struct loom_amdgpu_vopd_plan_builder_t {
   const loom_amdgpu_processor_properties_t* processor_properties;
   // Optional address-state transitions that block second-component fusion.
   const loom_amdgpu_address_state_plan_t* address_state;
-  // Logical wait decisions that may elide authored packets.
-  const loom_amdgpu_wait_plan_t* wait_plan;
+  // Logical wait decisions that may elide authored packets or hoist waits.
+  loom_amdgpu_wait_plan_t* wait_plan;
+  // Lazily cloned mutable copy of |wait_plan->actions| when hoisting occurs.
+  loom_amdgpu_wait_plan_action_t* mutable_wait_actions;
+  // Optional output flag set when any wait action is hoisted across a VOPD pair.
+  bool* out_wait_plan_modified;
   // Optional planned wait packets that block second-component fusion.
   const loom_amdgpu_wait_packet_plan_t* wait_packets;
   // Exact fixed-state contracts for direct callees.
@@ -359,7 +369,7 @@ static void loom_amdgpu_vopd_mark_address_state_insertions(
         builder->schedule, transition->block_index,
         transition->scheduled_ordinal);
     builder->packet_flags[packet_index] |=
-        LOOM_AMDGPU_VOPD_PACKET_FLAG_INSERTION_BLOCKED;
+        LOOM_AMDGPU_VOPD_PACKET_FLAG_ADDRESS_STATE_BLOCKED;
   }
 }
 
@@ -375,13 +385,111 @@ static void loom_amdgpu_vopd_mark_wait_packet_insertions(
         builder->schedule, wait_packet->block_index,
         wait_packet->scheduled_ordinal);
     builder->packet_flags[packet_index] |=
-        LOOM_AMDGPU_VOPD_PACKET_FLAG_INSERTION_BLOCKED;
+        LOOM_AMDGPU_VOPD_PACKET_FLAG_WAIT_PACKET_BLOCKED;
     if (iree_any_bit_set(wait_packet->counter_mask,
                          LOOM_AMDGPU_WAIT_COUNTER_MASK_ALU)) {
       builder->packet_flags[packet_index] |=
+          LOOM_AMDGPU_VOPD_PACKET_FLAG_ALU_WAIT_BLOCKED |
           LOOM_AMDGPU_VOPD_PACKET_FLAG_TRANS_RESULT_CLEAR;
     }
   }
+}
+
+// Attempts to hoist pure memory counter waits from |second| onto |first| so
+// the two pure VALU packets can fuse into a single VOPD instruction.
+// Semantically safe because |first| is a VOPD VALU instruction with zero
+// memory/counter side effects, and no native instructions sit between |first|
+// and |second|.
+static iree_status_t loom_amdgpu_vopd_try_hoist_memory_waits(
+    loom_amdgpu_vopd_plan_builder_t* builder,
+    const loom_low_packet_view_t* first, const loom_low_packet_view_t* second,
+    bool* out_hoisted) {
+  *out_hoisted = false;
+  if (builder->wait_plan == NULL || builder->out_wait_plan_modified == NULL ||
+      builder->wait_plan->action_count == 0) {
+    return iree_ok_status();
+  }
+  const uint32_t block_index = second->node->block_index;
+  const uint32_t first_ordinal = first->node->scheduled_ordinal;
+  const uint32_t second_ordinal = second->node->scheduled_ordinal;
+  IREE_ASSERT_EQ(first->node->block_index, block_index);
+  IREE_ASSERT_LT(first_ordinal, second_ordinal);
+
+  const loom_amdgpu_wait_plan_action_t* actions =
+      builder->mutable_wait_actions != NULL ? builder->mutable_wait_actions
+                                            : builder->wait_plan->actions;
+  const iree_host_size_t action_count = builder->wait_plan->action_count;
+
+  // Locate the contiguous range of actions at (block_index, second_ordinal)
+  // and the insertion point right after any existing actions at first_ordinal.
+  iree_host_size_t second_start = action_count;
+  iree_host_size_t second_end = action_count;
+  iree_host_size_t insert_pos = action_count;
+  for (iree_host_size_t i = 0; i < action_count; ++i) {
+    const loom_amdgpu_wait_plan_action_t* a = &actions[i];
+    if (a->block_index < block_index ||
+        (a->block_index == block_index &&
+         a->scheduled_ordinal <= first_ordinal)) {
+      insert_pos = i + 1;
+    }
+    if (a->block_index == block_index &&
+        a->scheduled_ordinal == second_ordinal) {
+      if (second_start == action_count) {
+        second_start = i;
+      }
+      second_end = i + 1;
+      if (a->kind != LOOM_AMDGPU_WAIT_PLAN_ACTION_PLANNED ||
+          a->counter_id == LOOM_AMDGPU_WAIT_COUNTER_ALU) {
+        return iree_ok_status();
+      }
+    }
+  }
+  if (second_start == action_count) {
+    return iree_ok_status();
+  }
+  if (insert_pos == action_count) {
+    insert_pos = 0;
+  }
+  // Ensure any actions strictly between first and second are non-materialized.
+  for (iree_host_size_t i = insert_pos; i < second_start; ++i) {
+    if (actions[i].kind == LOOM_AMDGPU_WAIT_PLAN_ACTION_PLANNED) {
+      return iree_ok_status();
+    }
+  }
+
+  // Lazily clone actions array into builder->arena on first hoist.
+  if (builder->mutable_wait_actions == NULL) {
+    IREE_RETURN_IF_ERROR(iree_arena_allocate_array(
+        builder->arena, action_count, sizeof(*builder->mutable_wait_actions),
+        (void**)&builder->mutable_wait_actions));
+    memcpy(builder->mutable_wait_actions, builder->wait_plan->actions,
+           action_count * sizeof(*builder->mutable_wait_actions));
+    builder->wait_plan->actions = builder->mutable_wait_actions;
+  }
+
+  const iree_host_size_t hoist_count = second_end - second_start;
+  for (iree_host_size_t i = second_start; i < second_end; ++i) {
+    builder->mutable_wait_actions[i].block_index = block_index;
+    builder->mutable_wait_actions[i].node_index = first->node_index;
+    builder->mutable_wait_actions[i].scheduled_ordinal = first_ordinal;
+  }
+  if (insert_pos < second_start) {
+    // Rotate [second_start..second_end) before [insert_pos..second_start)
+    // to keep wait_plan->actions strictly sorted by (block, ordinal).
+    loom_amdgpu_wait_plan_action_t* temp = NULL;
+    IREE_RETURN_IF_ERROR(iree_arena_allocate_array(
+        builder->transient_arena, hoist_count, sizeof(*temp), (void**)&temp));
+    memcpy(temp, &builder->mutable_wait_actions[second_start],
+           hoist_count * sizeof(*temp));
+    memmove(&builder->mutable_wait_actions[insert_pos + hoist_count],
+            &builder->mutable_wait_actions[insert_pos],
+            (second_start - insert_pos) * sizeof(*temp));
+    memcpy(&builder->mutable_wait_actions[insert_pos], temp,
+           hoist_count * sizeof(*temp));
+  }
+  *builder->out_wait_plan_modified = true;
+  *out_hoisted = true;
+  return iree_ok_status();
 }
 
 static loom_amdgpu_vopd_visible_packet_t loom_amdgpu_vopd_classify_packet(
@@ -1194,16 +1302,28 @@ static iree_status_t loom_amdgpu_vopd_plan_block(
       first = second;
       continue;
     }
-    if (iree_any_bit_set(builder->packet_flags[second.packet.packet_index],
+    const loom_amdgpu_vopd_packet_flags_t second_flags =
+        builder->packet_flags[second.packet.packet_index];
+    if (iree_any_bit_set(second_flags,
                          LOOM_AMDGPU_VOPD_PACKET_FLAG_INSERTION_BLOCKED)) {
-      loom_amdgpu_vopd_append_rejection(
-          builder, &first.packet, &second.packet, &analysis,
-          LOOM_AMDGPU_VOPD_REJECTION_REASON_SECOND_PACKET_HAS_INSERTION);
-      IREE_RETURN_IF_ERROR(
-          loom_amdgpu_vopd_advance_trans_result_packet(builder, &first.packet));
-      loom_amdgpu_vopd_commit_static_packet(builder, &first);
-      first = second;
-      continue;
+      bool hoisted = false;
+      if (!iree_any_bit_set(
+              second_flags,
+              LOOM_AMDGPU_VOPD_PACKET_FLAG_ADDRESS_STATE_BLOCKED |
+                  LOOM_AMDGPU_VOPD_PACKET_FLAG_ALU_WAIT_BLOCKED)) {
+        IREE_RETURN_IF_ERROR(loom_amdgpu_vopd_try_hoist_memory_waits(
+            builder, &first.packet, &second.packet, &hoisted));
+      }
+      if (!hoisted) {
+        loom_amdgpu_vopd_append_rejection(
+            builder, &first.packet, &second.packet, &analysis,
+            LOOM_AMDGPU_VOPD_REJECTION_REASON_SECOND_PACKET_HAS_INSERTION);
+        IREE_RETURN_IF_ERROR(loom_amdgpu_vopd_advance_trans_result_packet(
+            builder, &first.packet));
+        loom_amdgpu_vopd_commit_static_packet(builder, &first);
+        first = second;
+        continue;
+      }
     }
     loom_amdgpu_vopd_append_pair(builder, &first.packet, &second.packet,
                                  &analysis.candidate);
@@ -1581,15 +1701,18 @@ iree_status_t loom_amdgpu_vopd_plan_build(
     const loom_low_allocation_table_t* allocation,
     const loom_amdgpu_processor_properties_t* processor_properties,
     const loom_amdgpu_address_state_plan_t* address_state,
-    const loom_amdgpu_wait_plan_t* wait_plan,
+    loom_amdgpu_wait_plan_t* wait_plan,
     const loom_amdgpu_wait_packet_plan_t* wait_packets,
     loom_amdgpu_call_state_provider_t call_states,
     loom_amdgpu_matrix_coexecution_t* matrix_coexecution,
     iree_arena_allocator_t* arena, iree_arena_allocator_t* transient_arena,
     loom_amdgpu_vopd_rejection_table_t* out_rejections,
-    loom_amdgpu_vopd_plan_t* out_plan) {
+    bool* out_wait_plan_modified, loom_amdgpu_vopd_plan_t* out_plan) {
   if (out_rejections != NULL) {
     *out_rejections = (loom_amdgpu_vopd_rejection_table_t){0};
+  }
+  if (out_wait_plan_modified != NULL) {
+    *out_wait_plan_modified = false;
   }
   *out_plan = (loom_amdgpu_vopd_plan_t){0};
   if (!loom_amdgpu_vopd_target_supports_base_vopd(&schedule->target)) {
@@ -1628,6 +1751,7 @@ iree_status_t loom_amdgpu_vopd_plan_build(
       .processor_properties = processor_properties,
       .address_state = address_state,
       .wait_plan = wait_plan,
+      .out_wait_plan_modified = out_wait_plan_modified,
       .wait_packets = wait_packets,
       .call_states = call_states,
       .arena = arena,

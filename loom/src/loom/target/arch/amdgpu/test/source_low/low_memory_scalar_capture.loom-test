@@ -188,6 +188,7 @@ low.func.def target<amdgpu.gfx12_5.generic.core>(@target) @buffer_scalar_capture
 
 // ----
   s_add_u32 s1, s0, 4
+  s_clause 1
   buffer_load_dword v1, v0, s[4:7], s0 offen offset:0
   buffer_load_dword v2, v0, s[4:7], s1 offen offset:0
   s_wait_loadcnt loadcnt(0)
@@ -207,6 +208,7 @@ low.func.def target<amdgpu.rdna4.gfx125x.core>(@target) @buffer_scalar_capture_g
 
 // ----
   s_add_u32 s1, s0, 4
+  s_clause 1
   buffer_load_dword v1, v0, s[4:7], s0 offen offset:0
   buffer_load_dword v2, v0, s[4:7], s1 offen offset:0
   s_wait_loadcnt loadcnt(0)
@@ -226,6 +228,7 @@ low.func.def target<amdgpu.rdna4.gfx1250_a0.core>(@target) @buffer_scalar_captur
 
 // ----
   s_add_u32 s1, s0, 4
+  s_clause 1
   buffer_load_dword v1, v0, s[4:7], s0 offen offset:0
   buffer_load_dword v2, v0, s[4:7], s1 offen offset:0
   s_wait_loadcnt loadcnt(0)
@@ -245,6 +248,7 @@ low.func.def target<amdgpu.rdna4.gfx1251.core>(@target) @buffer_scalar_capture_g
 
 // ----
   s_add_u32 s1, s0, 4
+  s_clause 1
   buffer_load_dword v1, v0, s[4:7], s0 offen offset:0
   buffer_load_dword v2, v0, s[4:7], s1 offen offset:0
   s_wait_loadcnt loadcnt(0)

@@ -15,6 +15,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @tuple_slice_waits(%address: r
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[4:7], v0 offset:0
   ds_read_b128 v[8:11], v0 offset:16
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -72,6 +73,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @block_entry_coalesces_reads(%
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[4:7], v0 offset:0
   ds_read_b128 v[8:11], v0 offset:16
 .Lbb1:
@@ -100,6 +102,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @authored_wait_preserves_bound
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[4:7], v0 offset:0
   ds_read_b128 v[8:11], v0 offset:16
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -221,6 +224,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @pending_concat(%address: reg<
 }
 
 // ----
+  s_clause 1
   global_load_b64 v[4:5], v0, s[0:1] offset:0
   global_load_b64 v[6:7], v0, s[0:1] offset:8
   s_waitcnt vmcnt(0) lgkmcnt(63)

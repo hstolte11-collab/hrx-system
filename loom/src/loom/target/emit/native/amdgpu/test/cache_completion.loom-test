@@ -221,6 +221,7 @@ low.func.def target<amdgpu.rdna4.core>(@target) @vector_invalidate_partial_loads
 
 // ----
   global_inv scope(3)
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_wait_loadcnt loadcnt(1)

@@ -20,8 +20,10 @@ low.func.def target<amdgpu.rdna3.core>(@target) @counter_tracked_effect_braid(%a
 // the second pair is still in flight. All four reads must finish before the
 // effect-dependent write, which waits for a full drain.
 // ----
+  s_clause 1
   ds_read_b128 v[40:43], v32 offset:0
   ds_read_b128 v[44:47], v32 offset:16
+  s_clause 1
   ds_read_b128 v[48:51], v32 offset:32
   ds_read_b128 v[52:55], v32 offset:48
   s_waitcnt vmcnt(63) lgkmcnt(2)

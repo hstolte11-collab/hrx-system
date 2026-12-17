@@ -337,3 +337,31 @@ def test_sad_u8_family_exposes_inline_and_rdna_literal_forms(
     if is_cdna:
         for source in ("src0", "src1", "src2"):
             assert f"amdgpu.{mnemonic}.{source}_lit" not in overlays
+
+
+@pytest.mark.parametrize("target", _AMDGPU_CORE_DESCRIPTOR_SET_BUILDERS)
+def test_control_and_permlane16_overlays(target: str) -> None:
+    overlays = {
+        overlay.descriptor_key: overlay
+        for overlay in _AMDGPU_CORE_DESCRIPTOR_SET_BUILDERS[target].overlay_rows()
+    }
+    assert "amdgpu.s_sleep" in overlays
+    assert "amdgpu.s_setprio" in overlays
+    is_cdna = target.startswith(("cdna", "gfx9"))
+    if is_cdna:
+        assert "amdgpu.s_clause" not in overlays
+        assert "amdgpu.v_permlane16_b32" not in overlays
+        assert "amdgpu.v_permlanex16_b32" not in overlays
+    else:
+        assert "amdgpu.s_clause" in overlays
+        assert "amdgpu.v_permlane16_b32" in overlays
+        assert "amdgpu.v_permlane16_b32.src12_inline" in overlays
+        assert "amdgpu.v_permlanex16_b32" in overlays
+        assert "amdgpu.v_permlanex16_b32.src12_inline" in overlays
+        for key in ("amdgpu.v_permlane16_b32", "amdgpu.v_permlanex16_b32"):
+            assert [row.xml_field_name for row in overlays[key].operands] == [
+                "VDST",
+                "SRC0",
+                "SRC1",
+                "SRC2",
+            ]

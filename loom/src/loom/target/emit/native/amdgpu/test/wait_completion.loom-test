@@ -19,6 +19,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @partial_completion_then_new_pro
 }
 
 // ----
+  s_clause 3
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   ds_read_b32 v3, v0 offset:8
@@ -59,6 +60,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @full_completion_then_new_produc
 // ----
   ds_read_b32 v1, v0 offset:0
   s_waitcnt vmcnt(63) lgkmcnt(0)
+  s_clause 1
   ds_read_b32 v2, v0 offset:4
   ds_read_b32 v3, v0 offset:8
   s_waitcnt vmcnt(63) lgkmcnt(1)
@@ -174,6 +176,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_shared_wait(%a
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(1)
@@ -199,6 +202,7 @@ low.func.def target<amdgpu.rdna4.core>(@target) @authored_partial_split_wait(%ad
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_wait_dscnt dscnt(0)
@@ -304,6 +308,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @new_scalar_after_local_drain(%b
 
 // ----
   ds_read_b32 v1, v0 offset:0
+  s_clause 1
   s_load_dword s3, s[0:1], s2 offset:0
   s_load_dword s4, s[0:1], s2 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -334,6 +339,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @partial_local_wait_preserves_sc
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_load_dword s3, s[0:1], s2 offset:0
@@ -700,6 +706,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_retires_oldest
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(1)
@@ -728,6 +735,7 @@ low.func.def target<amdgpu.rdna4.core>(@target) @authored_partial_split_retires_
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_wait_dscnt dscnt(1)
@@ -759,6 +767,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_preserves_scal
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_load_dword s3, s[0:1], s2 offset:0
@@ -790,6 +799,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_scalar_order_i
 }
 
 // ----
+  s_clause 1
   s_load_dword s3, s[0:1], s2 offset:0
   s_load_dword s4, s[0:1], s2 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -814,6 +824,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_ordered_vector
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_waitcnt vmcnt(1) lgkmcnt(63)
@@ -841,6 +852,7 @@ low.func.def target<amdgpu.rdna4.core>(@target) @authored_partial_ordered_comple
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_wait_loadcnt loadcnt(1)
@@ -932,6 +944,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_then_new_work(
 }
 
 // ----
+  s_clause 1
   ds_read_b32 v1, v0 offset:0
   ds_read_b32 v2, v0 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(1)
@@ -987,8 +1000,10 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_loop_suffix(%a
 }
 
 // ----
+  s_clause 1
   ds_read_b128 v[24:27], v8 offset:0
   ds_read_b128 v[28:31], v8 offset:16
+  s_clause 1
   ds_read_b128 v[32:35], v8 offset:32
   ds_read_b128 v[36:39], v8 offset:48
   s_waitcnt vmcnt(63) lgkmcnt(0)
@@ -998,9 +1013,11 @@ low.func.def target<amdgpu.rdna3.core>(@target) @authored_partial_loop_suffix(%a
   s_waitcnt vmcnt(63) lgkmcnt(0)
   s_delay_alu instid0(VALU_DEP_1)
   v_wmma_f32_16x16x16_f16 v[0:7], v[32:39], v[16:23], v[0:7]
+  s_clause 1
   ds_read_b128 v[24:27], v8 offset:64
   ds_read_b128 v[28:31], v8 offset:80
   s_waitcnt vmcnt(63) lgkmcnt(1)
+  s_clause 1
   ds_read_b128 v[32:35], v8 offset:96
   ds_read_b128 v[36:39], v8 offset:112
   s_waitcnt vmcnt(63) lgkmcnt(1)

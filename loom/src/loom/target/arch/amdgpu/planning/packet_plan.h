@@ -22,6 +22,7 @@
 #include "loom/codegen/low/schedule/types.h"
 #include "loom/target/arch/amdgpu/abi/call_abi.h"
 #include "loom/target/arch/amdgpu/planning/address_state.h"
+#include "loom/target/arch/amdgpu/planning/clause_plan.h"
 #include "loom/target/arch/amdgpu/planning/vopd_plan.h"
 #include "loom/target/arch/amdgpu/planning/wait_packets.h"
 #include "loom/target/arch/amdgpu/planning/wait_plan.h"
@@ -64,6 +65,8 @@ typedef struct loom_amdgpu_packet_plan_t {
   loom_amdgpu_vopd_plan_t vopd_plan;
   // Fixed wait states planned over the final VOPD-packetized stream.
   loom_amdgpu_wait_state_plan_t wait_states;
+  // Hardware S_CLAUSE memory-load bursts planned over the final native stream.
+  loom_amdgpu_clause_plan_t clauses;
 } loom_amdgpu_packet_plan_t;
 
 // Builds the target-owned AMDGPU packet plan for an addressability-accepted

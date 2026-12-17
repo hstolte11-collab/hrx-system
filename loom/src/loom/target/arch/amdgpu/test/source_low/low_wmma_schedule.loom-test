@@ -59,6 +59,7 @@ low.func.def target<amdgpu.gfx11.generic.core>(@target) @bf16_two_k_block_loads_
   v_mov_b32 v15, v8
   v_lshlrev_b32 v0, 2, v0
   v_lshlrev_b32 v1, 6, v1
+  s_clause 7
   global_load_b128 v[16:19], v1, s[0:1] offset:0
   global_load_b128 v[20:23], v1, s[0:1] offset:16
   global_load_b128 v[24:27], v1, s[2:3] offset:0
@@ -284,6 +285,7 @@ low.func.def target<amdgpu.rdna4.gfx125x.core>(@target) @gfx1250_fp8_materialize
   v_lshlrev_b32 v0, 2, v0
   v_lshlrev_b32 v2, 6, v1
   v_lshlrev_b32 v1, 7, v1
+  s_clause 5
   global_load_b128 v[4:7], v2, s[0:1] offset:0
   global_load_b128 v[16:19], v2, s[0:1] offset:16
   global_load_b128 v[24:27], v1, s[2:3] offset:0
@@ -426,6 +428,7 @@ low.func.def target<amdgpu.gfx11.generic.core>(@target) @bf16_four_k_block_loads
   v_mov_b32 v15, v8
   v_lshlrev_b32 v0, 2, v0
   v_lshlrev_b32 v1, 7, v1
+  s_clause 10
   global_load_b128 v[16:19], v1, s[0:1] offset:0
   global_load_b128 v[20:23], v1, s[0:1] offset:16
   global_load_b128 v[24:27], v1, s[2:3] offset:0
@@ -439,6 +442,7 @@ low.func.def target<amdgpu.gfx11.generic.core>(@target) @bf16_four_k_block_loads
   global_load_b128 v[56:59], v1, s[2:3] offset:64
   s_waitcnt vmcnt(7) lgkmcnt(63)
   v_wmma_f32_16x16x16_bf16 v[8:15], v[16:23], v[24:31], v[8:15]
+  s_clause 3
   global_load_b128 v[60:63], v1, s[2:3] offset:80
   global_load_b128 v[16:19], v1, s[0:1] offset:96
   global_load_b128 v[20:23], v1, s[0:1] offset:112
@@ -525,12 +529,14 @@ low.func.def target<amdgpu.gfx11.generic.core>(@target) @wmma_fenced(%workitem_i
   v_mov_b32 v14, v8
   v_mov_b32 v15, v8
   v_lshlrev_b32 v1, 6, v1
+  s_clause 3
   global_load_b128 v[16:19], v1, s[0:1] offset:0
   global_load_b128 v[20:23], v1, s[0:1] offset:16
   global_load_b128 v[24:27], v1, s[2:3] offset:0
   global_load_b128 v[28:31], v1, s[2:3] offset:16
   s_waitcnt vmcnt(0) lgkmcnt(63)
   v_wmma_f32_16x16x16_bf16 v[8:15], v[16:23], v[24:31], v[8:15]
+  s_clause 3
   global_load_b128 v[16:19], v1, s[0:1] offset:32
   global_load_b128 v[20:23], v1, s[0:1] offset:48
   global_load_b128 v[24:27], v1, s[2:3] offset:32
@@ -602,8 +608,10 @@ low.func.def schedule(locked) target<amdgpu.gfx11.generic.core>(@target) @wmma_l
   v_and_b32 v1, 15, v0
   s_delay_alu instid0(VALU_DEP_1)
   v_lshlrev_b32 v1, 6, v1
+  s_clause 1
   global_load_b128 v[4:7], v1, s[0:1] offset:0
   global_load_b128 v[8:11], v1, s[0:1] offset:16
+  s_clause 1
   global_load_b128 v[12:15], v1, s[2:3] offset:0
   global_load_b128 v[16:19], v1, s[2:3] offset:16
   v_mov_b32 v24, 0
@@ -618,8 +626,10 @@ low.func.def schedule(locked) target<amdgpu.gfx11.generic.core>(@target) @wmma_l
   s_waitcnt vmcnt(0) lgkmcnt(63)
   s_delay_alu instid0(VALU_DEP_1)
   v_wmma_f32_16x16x16_bf16 v[24:31], v[4:11], v[12:19], v[24:31]
+  s_clause 1
   global_load_b128 v[4:7], v1, s[0:1] offset:32
   global_load_b128 v[8:11], v1, s[0:1] offset:48
+  s_clause 1
   global_load_b128 v[12:15], v1, s[2:3] offset:32
   global_load_b128 v[16:19], v1, s[2:3] offset:48
   s_waitcnt vmcnt(0) lgkmcnt(63)
@@ -698,6 +708,7 @@ low.func.def target<amdgpu.gfx11.generic.core>(@target) @wmma_overlap(%workitem_
   v_mov_b32 v14, v8
   v_mov_b32 v15, v8
   v_lshlrev_b32 v1, 6, v1
+  s_clause 7
   global_load_b128 v[16:19], v1, s[0:1] offset:0
   global_load_b128 v[20:23], v1, s[0:1] offset:16
   global_load_b128 v[24:27], v1, s[2:3] offset:0

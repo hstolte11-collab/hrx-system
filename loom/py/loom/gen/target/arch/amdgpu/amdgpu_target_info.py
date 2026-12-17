@@ -1297,6 +1297,7 @@ def _emit_descriptor_set_rows(rows: Sequence[_AmdgpuDescriptorSetRow]) -> list[s
                 f"    .ordinal = {_u16_expr(amdgpu_descriptor_set_ordinal(info.key))},",
                 "    .sopp = {",
                 f"      .nop = UINT16_C(0x{row.sopp.nop:03x}),",
+                f"      .clause = UINT16_C(0x{row.sopp.clause:03x}),",
                 f"      .delay_alu = UINT16_C(0x{row.sopp.delay_alu:03x}),",
                 f"      .endpgm = UINT16_C(0x{row.sopp.endpgm:03x}),",
                 f"      .branch = UINT16_C(0x{row.sopp.branch:03x}),",

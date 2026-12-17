@@ -29,10 +29,12 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @continuous_global_gfx1151(%ba
 .Lbb1:
   s_waitcnt vmcnt(1) lgkmcnt(63)
   v_add_u32 v0, v2, v0
+  s_clause 1
   global_load_b32 v2, v3, s[0:1] offset:0
   global_load_b32 v4, v3, s[0:1] offset:4
   s_waitcnt vmcnt(2) lgkmcnt(63)
   v_add_u32 v5, v0, v1
+  s_clause 1
   global_load_b32 v0, v3, s[0:1] offset:8
   global_load_b32 v1, v3, s[0:1] offset:12
   s_waitcnt vmcnt(3) lgkmcnt(63)
@@ -82,10 +84,12 @@ low.func.def target<amdgpu.rdna4.gfx125x.core>(@target) @continuous_global_gfx12
 .Lbb1:
   s_wait_loadcnt loadcnt(1)
   v_add_u32 v0, v2, v0
+  s_clause 1
   global_load_b32 v2, v3, s[0:1] offset:0
   global_load_b32 v4, v3, s[0:1] offset:4
   s_wait_loadcnt loadcnt(2)
   v_add_u32 v5, v0, v1
+  s_clause 1
   global_load_b32 v0, v3, s[0:1] offset:8
   global_load_b32 v1, v3, s[0:1] offset:12
   s_wait_loadcnt loadcnt(3)
@@ -135,6 +139,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @continuous_lds_gfx1100(%address
 .Lbb1:
   s_waitcnt vmcnt(63) lgkmcnt(1)
   v_add_u32 v0, v2, v0
+  s_clause 1
   ds_read_b32 v2, v3 offset:0
   ds_read_b32 v4, v3 offset:4
   s_waitcnt vmcnt(63) lgkmcnt(2)

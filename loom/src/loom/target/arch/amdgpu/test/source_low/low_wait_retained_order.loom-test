@@ -21,6 +21,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @diamond(%address: reg<amdgpu.vg
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_cbranch_scc0 .Lbb2
@@ -72,6 +73,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @completed_incoming_overwrite(
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_cbranch_scc0 .Lbb2
@@ -124,6 +126,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @incoming_and_local(%address: 
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_cbranch_scc0 .Lbb2
@@ -169,6 +172,7 @@ low.func.def target<amdgpu.rdna4.core>(@target) @predecessor_completion(%address
 }
 
 // ----
+  s_clause 1
   global_load_b32 v1, v0, s[0:1] offset:0
   global_load_b32 v2, v0, s[0:1] offset:4
   s_cbranch_scc0 .Lbb2

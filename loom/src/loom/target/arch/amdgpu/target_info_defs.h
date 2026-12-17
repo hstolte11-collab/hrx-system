@@ -552,6 +552,8 @@ typedef enum loom_amdgpu_memory_ordering_model_e {
 typedef struct loom_amdgpu_descriptor_set_sopp_opcodes_t {
   // Opcode for S_NOP.
   uint16_t nop;
+  // Opcode for S_CLAUSE, or 0 when the descriptor set has no packet.
+  uint16_t clause;
   // Opcode for S_DELAY_ALU, or 0 when the descriptor set has no packet.
   uint16_t delay_alu;
   // Opcode for S_ENDPGM.

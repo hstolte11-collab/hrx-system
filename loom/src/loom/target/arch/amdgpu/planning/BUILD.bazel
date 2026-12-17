@@ -665,12 +665,34 @@ loom_cc_test(
 )
 
 loom_cc_library(
+    name = "clause_plan",
+    srcs = ["clause_plan.c"],
+    hdrs = ["clause_plan.h"],
+    visibility = _AMDGPU_NATIVE_PLANNING_VISIBILITY,
+    deps = [
+        ":address_state",
+        ":descriptor_semantics",
+        ":wait_packets",
+        ":wait_plan",
+        ":wait_states",
+        "//loom/src/loom/codegen/low:allocation",
+        "//loom/src/loom/codegen/low:descriptors",
+        "//loom/src/loom/codegen/low:packet",
+        "//loom/src/loom/codegen/low/schedule",
+        "//loom/src/loom/target/arch/amdgpu:target_info",
+        "//runtime/src/iree/base",
+        "//runtime/src/iree/base/internal:arena",
+    ],
+)
+
+loom_cc_library(
     name = "packet_plan",
     srcs = ["packet_plan.c"],
     hdrs = ["packet_plan.h"],
     visibility = _AMDGPU_NATIVE_PLANNING_VISIBILITY,
     deps = [
         ":address_state",
+        ":clause_plan",
         ":matrix_coexecution",
         ":matrix_result_wait",
         ":vopd_plan",
