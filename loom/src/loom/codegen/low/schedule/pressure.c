@@ -2072,6 +2072,10 @@ void loom_low_schedule_pressure_score_candidate(
         loom_low_schedule_classify_candidate_pressure_risk(
             out_score, pressure_state->current_persistent_pressure_penalty);
   }
+  out_score->wmma_ds_hoist_bonus =
+      loom_low_schedule_ready_policy_wmma_ds_hoist_bonus(
+          state, pressure_state, node_index, produced_live_units,
+          killed_live_units);
   loom_low_schedule_select_candidate_schedule_class(state, node, node_index,
                                                     out_score);
   loom_low_schedule_reset_candidate_operand_uses(state, pressure_state);

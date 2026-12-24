@@ -691,6 +691,11 @@ bool loom_low_schedule_candidate_score_less(
           lhs->effective_stall_cycles != rhs->effective_stall_cycles) {
         return lhs->effective_stall_cycles < rhs->effective_stall_cycles;
       }
+      if (lhs->pressure_cliff_penalty == 0 &&
+          rhs->pressure_cliff_penalty == 0 &&
+          lhs->wmma_ds_hoist_bonus != rhs->wmma_ds_hoist_bonus) {
+        return lhs->wmma_ds_hoist_bonus > rhs->wmma_ds_hoist_bonus;
+      }
       if (lhs_makes_pressure_progress != rhs_makes_pressure_progress) {
         return lhs_makes_pressure_progress;
       }

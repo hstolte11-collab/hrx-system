@@ -26,6 +26,9 @@ void loom_low_schedule_block_begin(loom_low_schedule_build_state_t* state,
   state->current_block_index = block_index;
   state->current_issue_cycle = 0;
   state->pending_pair_affinity_node = LOOM_LOW_SCHEDULE_NODE_NONE;
+  state->last_issued_is_wmma = 0;
+  state->last_clause_class = 0;
+  state->current_clause_len = 0;
   loom_low_schedule_resource_calendar_reset(&state->resource_calendar);
 }
 

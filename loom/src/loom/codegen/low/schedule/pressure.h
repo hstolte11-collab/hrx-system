@@ -385,6 +385,8 @@ typedef struct loom_low_schedule_candidate_score_t {
   uint16_t flags;
   // The candidate closes headroom occupied by non-replayable storage.
   bool consumes_non_replayable_headroom;
+  // Pressure-gated WMMA-shadow DS_LOAD / load-clause hoist bonus.
+  uint8_t wmma_ds_hoist_bonus;
 } loom_low_schedule_candidate_score_t;
 
 enum loom_low_schedule_candidate_flag_bits_e {

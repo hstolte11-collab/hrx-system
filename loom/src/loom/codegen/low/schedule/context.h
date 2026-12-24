@@ -538,6 +538,12 @@ typedef struct loom_low_schedule_build_state_t {
   uint32_t current_issue_cycle;
   // Pending visible descriptor node that can start a target pair.
   uint32_t pending_pair_affinity_node;
+  // Last scheduled instruction was a WMMA/matrix op (for shadow DS_LOAD hoist).
+  uint8_t last_issued_is_wmma;
+  // Last scheduled load clause class: 0=none, 1=DS_LOAD, 2=GLOBAL_LOAD.
+  uint8_t last_clause_class;
+  // Consecutive length of the active load clause.
+  uint8_t current_clause_len;
 } loom_low_schedule_build_state_t;
 
 // Returns the pressure set shared by active function classes, or zero when the

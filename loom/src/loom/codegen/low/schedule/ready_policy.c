@@ -6,7 +6,153 @@
 
 #include "loom/codegen/low/schedule/ready_policy.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+#include "loom/codegen/low/schedule/pressure.h"
+
+static bool loom_low_schedule_wmma_ds_hoist_enabled(void) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char* env = getenv("LOOM_WMMA_DS_HOIST");
+    enabled = (env == NULL || env[0] == '\0' || atoi(env) != 0) ? 1 : 0;
+  }
+  return enabled != 0;
+}
+
+static int32_t loom_low_schedule_wmma_ds_hoist_margin_override(void) {
+  static int32_t margin = -2;
+  if (margin == -2) {
+    const char* env = getenv("LOOM_WMMA_DS_HOIST_MARGIN");
+    margin = (env != NULL && env[0] != '\0') ? (int32_t)atoi(env) : -1;
+  }
+  return margin;
+}
+
+static uint32_t loom_low_schedule_env_vgpr_ceiling(void) {
+  static int32_t ceiling = -1;
+  if (ceiling < 0) {
+    const char* env = getenv("LOOM_TARGET_VGPR_CEILING");
+    ceiling = (env != NULL && env[0] != '\0') ? (int32_t)atoi(env) : 0;
+    if (ceiling < 0) ceiling = 0;
+  }
+  return (uint32_t)ceiling;
+}
+
+static bool loom_low_schedule_node_is_wmma(
+    const loom_low_schedule_build_state_t* state,
+    const loom_low_schedule_node_t* node) {
+  if (node == NULL || node->descriptor == NULL ||
+      state->target.descriptor_set == NULL) {
+    return false;
+  }
+  const loom_low_descriptor_view_t* view =
+      loom_low_descriptor_set_descriptor_view(state->target.descriptor_set,
+                                              node->descriptor);
+  return view != NULL &&
+         iree_any_bit_set(view->instruction_class_flags,
+                          LOOM_LOW_INSTRUCTION_CLASS_FLAG_WMMA |
+                              LOOM_LOW_INSTRUCTION_CLASS_FLAG_MATRIX);
+}
+
+static uint8_t loom_low_schedule_node_load_clause_class(
+    const loom_low_schedule_build_state_t* state,
+    const loom_low_schedule_node_t* node) {
+  if (node == NULL || node->descriptor == NULL ||
+      state->target.descriptor_set == NULL || node->result_count == 0) {
+    return 0;
+  }
+  const loom_low_descriptor_view_t* view =
+      loom_low_descriptor_set_descriptor_view(state->target.descriptor_set,
+                                              node->descriptor);
+  if (view == NULL) return 0;
+  if (iree_any_bit_set(view->instruction_class_flags,
+                       LOOM_LOW_INSTRUCTION_CLASS_FLAG_LOCAL_MEMORY)) {
+    return 1u;  // DS_LOAD
+  }
+  if (iree_any_bit_set(view->instruction_class_flags,
+                       LOOM_LOW_INSTRUCTION_CLASS_FLAG_GLOBAL_LOAD |
+                           LOOM_LOW_INSTRUCTION_CLASS_FLAG_BUFFER_LOAD)) {
+    return 2u;  // GLOBAL_LOAD
+  }
+  return 0;
+}
+
+uint8_t loom_low_schedule_ready_policy_wmma_ds_hoist_bonus(
+    const loom_low_schedule_build_state_t* state,
+    const struct loom_low_schedule_pressure_state_t* pressure_state,
+    uint32_t node_index, uint64_t produced_live_units,
+    uint64_t killed_live_units) {
+  if (!loom_low_schedule_wmma_ds_hoist_enabled() || state == NULL ||
+      pressure_state == NULL ||
+      pressure_state->current_live_units_by_reg_class == NULL ||
+      state->pressure_cliffs == NULL) {
+    return 0;
+  }
+  const loom_low_schedule_node_t* node = &state->nodes[node_index];
+  const uint8_t cls = loom_low_schedule_node_load_clause_class(state, node);
+  if (cls == 0) {
+    return 0;
+  }
+  uint8_t bonus = 0;
+  if (state->last_issued_is_wmma && cls == 1u) {
+    bonus = 2u;
+  } else if (state->last_clause_class == cls) {
+    const uint8_t cap = (cls == 1u) ? 8u : 15u;
+    if (state->current_clause_len < cap) {
+      bonus = 1u;
+    }
+  }
+  if (bonus == 0) {
+    return 0;
+  }
+  // Check VGPR headroom against target ceiling (or active occupancy cliff).
+  const uint64_t env_ceiling = pressure_state->env_vgpr_ceiling_disabled
+                                   ? 0u
+                                   : loom_low_schedule_env_vgpr_ceiling();
+  const int32_t margin_override =
+      loom_low_schedule_wmma_ds_hoist_margin_override();
+  for (iree_host_size_t i = 0; i < pressure_state->block_reg_class_count; ++i) {
+    const uint16_t rc = pressure_state->block_reg_class_ids[i];
+    const loom_target_residency_cliff_range_t range =
+        loom_target_residency_direct_resource_cliff_range(
+            state->pressure_cliffs, rc);
+    if (range.count == 0) continue;
+    const uint32_t range_end = range.start + range.count;
+    if (state->pressure_cliffs->cliffs[range_end - 1u].cliff_units < 192u) {
+      continue;  // Not VGPR class.
+    }
+    const uint64_t live = pressure_state->current_live_units_by_reg_class[rc];
+    const int64_t delta = pressure_state->candidate_delta_touched_flags[rc]
+                              ? pressure_state->candidate_delta_units_by_reg_class[rc]
+                              : ((int64_t)produced_live_units -
+                                 (int64_t)killed_live_units);
+    const int64_t projected_signed = (int64_t)live + delta;
+    const uint64_t projected = projected_signed > 0 ? (uint64_t)projected_signed : 0u;
+    uint64_t ceiling = env_ceiling;
+    if (ceiling == 0 || live > ceiling) {
+      // Find the smallest occupancy cliff >= live (stay inside current tier).
+      ceiling = 0;
+      for (uint32_t ci = range.start; ci < range_end; ++ci) {
+        const uint64_t c = state->pressure_cliffs->cliffs[ci].cliff_units;
+        if (c >= live) {
+          ceiling = c;
+          break;
+        }
+      }
+      if (ceiling == 0) return 0;
+    }
+    const uint64_t margin = (margin_override >= 0)
+                                ? (uint64_t)margin_override
+                                : (ceiling <= 96u ? 4u : 8u);
+    const uint64_t limit = (ceiling > margin) ? (ceiling - margin) : 0u;
+    if (projected > limit) {
+      return 0;
+    }
+    break;
+  }
+  return bonus;
+}
 
 #define LOOM_LOW_SCHEDULE_PAIR_LOOKAHEAD_CAPACITY 16u
 
@@ -427,13 +573,28 @@ uint16_t loom_low_schedule_ready_policy_score_setup_unlocks(
 
 void loom_low_schedule_ready_policy_note_node_scheduled(
     loom_low_schedule_build_state_t* state, uint32_t node_index) {
+  const loom_low_schedule_node_t* node = &state->nodes[node_index];
+  state->last_issued_is_wmma =
+      loom_low_schedule_node_is_wmma(state, node) ? 1u : 0u;
+  const uint8_t cls = loom_low_schedule_node_load_clause_class(state, node);
+  if (cls != 0) {
+    if (state->last_clause_class == cls) {
+      if (state->current_clause_len < UINT8_MAX) {
+        ++state->current_clause_len;
+      }
+    } else {
+      state->last_clause_class = cls;
+      state->current_clause_len = 1u;
+    }
+  } else {
+    state->last_clause_class = 0;
+    state->current_clause_len = 0;
+  }
   if (loom_low_schedule_pair_affinity_list_is_empty(
           state->options->pair_affinities)) {
     state->pending_pair_affinity_node = LOOM_LOW_SCHEDULE_NODE_NONE;
     return;
   }
-
-  const loom_low_schedule_node_t* node = &state->nodes[node_index];
   if (node->descriptor != NULL) {
     if (state->pending_pair_affinity_node != LOOM_LOW_SCHEDULE_NODE_NONE) {
       const loom_low_schedule_node_t* anchor =

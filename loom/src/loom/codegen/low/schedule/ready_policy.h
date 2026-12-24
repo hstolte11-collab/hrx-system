@@ -61,6 +61,15 @@ uint32_t loom_low_schedule_ready_policy_pair_nominee(
     const loom_low_schedule_build_state_t* state,
     const loom_low_schedule_ready_policy_t* policy);
 
+// Computes a pressure-gated WMMA-shadow DS_LOAD / load-clause hoist bonus
+// (0=none, 1=clause continuation, 2=WMMA-shadow DS_LOAD hoist).
+struct loom_low_schedule_pressure_state_t;
+uint8_t loom_low_schedule_ready_policy_wmma_ds_hoist_bonus(
+    const loom_low_schedule_build_state_t* state,
+    const struct loom_low_schedule_pressure_state_t* pressure_state,
+    uint32_t node_index, uint64_t produced_live_units,
+    uint64_t killed_live_units);
+
 // Advances pair-affinity state after |node_index| has been scheduled.
 void loom_low_schedule_ready_policy_note_node_scheduled(
     loom_low_schedule_build_state_t* state, uint32_t node_index);
