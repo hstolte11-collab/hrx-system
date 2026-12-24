@@ -192,21 +192,21 @@ TEST(KfdTargetUserQueueTest, KeepsSupportedPlansDense) {
 }
 
 TEST(KfdTargetUserQueueTest, ExposesBothComputeLanguagesOnRdna) {
-  for (const auto [target, fresh_kernargs] : {std::pair{110000u, true},
-                                              {110001u, true},
-                                              {110002u, true},
-                                              {110003u, true},
-                                              {110500u, true},
-                                              {110501u, true},
-                                              {110502u, true},
-                                              {110503u, true},
-                                              {110700u, false},
-                                              {110701u, false},
-                                              {110702u, false},
-                                              {120000u, false},
-                                              {120001u, false},
-                                              {120500u, false},
-                                              {120501u, false}}) {
+  for (const auto& [target, fresh_kernargs] : {std::pair{110000u, true},
+                                               {110001u, true},
+                                               {110002u, true},
+                                               {110003u, true},
+                                               {110500u, true},
+                                               {110501u, true},
+                                               {110502u, true},
+                                               {110503u, true},
+                                               {110700u, false},
+                                               {110701u, false},
+                                               {110702u, false},
+                                               {120000u, false},
+                                               {120001u, false},
+                                               {120500u, false},
+                                               {120501u, false}}) {
     SCOPED_TRACE(target);
     auto topology = MakeTopology();
     topology.properties.gfx_ip = {target / 10000, (target / 100) % 100,
