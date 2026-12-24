@@ -7,6 +7,7 @@
 #include "loom/codegen/low/transforms/operand_forms.h"
 
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "loom/analysis/consumption.h"
@@ -971,7 +972,7 @@ static bool loom_low_packet_kind_may_rematerialize(
 // whose original producer must remain live for a later or cross-block use.
 static bool loom_low_select_operand_form_rematerialization_shortens_live_range(
     const loom_value_t* value, const loom_op_t* before_op) {
-  if (before_op->parent_block == NULL) {
+  if (before_op->parent_block == NULL || value->use_count != 1) {
     return false;
   }
   const loom_use_t* uses = loom_value_uses(value);
@@ -1476,6 +1477,308 @@ static iree_status_t loom_low_select_operand_forms_try_rewrite_packet(
   return iree_ok_status();
 }
 
+
+//===----------------------------------------------------------------------===//
+// Wave 6 Pass 3A: ds_bpermute_b32 lane^{1,2,4,8,16} -> DPP16 / permlanex16
+//===----------------------------------------------------------------------===//
+
+static bool loom_low_bpermute_dpp_enabled(void) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char* env = getenv("LOOM_BPERMUTE_DPP");
+    enabled = (env == NULL || env[0] == '\0' || atoi(env) != 0) ? 1 : 0;
+  }
+  return enabled != 0;
+}
+
+static const loom_low_descriptor_t* loom_low_find_descriptor_by_key(
+    const loom_low_descriptor_set_t* ds, iree_string_view_t key) {
+  for (uint32_t i = 0; i < ds->descriptor_count; ++i) {
+    const loom_low_descriptor_t* d = &ds->descriptors[i];
+    const iree_string_view_t dk = loom_low_descriptor_set_string(
+        ds, loom_low_descriptor_key_string_ref(ds, d));
+    if (iree_string_view_equal(dk, key)) return d;
+  }
+  return NULL;
+}
+
+static bool loom_low_op_key_is(const loom_low_descriptor_set_t* ds,
+                               const loom_op_t* op, iree_string_view_t key) {
+  if (op == NULL) return false;
+  loom_low_descriptor_packet_t pkt = {0};
+  loom_low_descriptor_packet_initialize(ds, op, &pkt);
+  if (pkt.descriptor == NULL) return false;
+  const iree_string_view_t dk = loom_low_descriptor_set_string(
+      ds, loom_low_descriptor_key_string_ref(ds, pkt.descriptor));
+  return iree_string_view_equal(dk, key);
+}
+
+static bool loom_low_op_key_starts_with(const loom_low_descriptor_set_t* ds,
+                                        const loom_op_t* op,
+                                        iree_string_view_t prefix) {
+  if (op == NULL) return false;
+  loom_low_descriptor_packet_t pkt = {0};
+  loom_low_descriptor_packet_initialize(ds, op, &pkt);
+  if (pkt.descriptor == NULL) return false;
+  const iree_string_view_t dk = loom_low_descriptor_set_string(
+      ds, loom_low_descriptor_key_string_ref(ds, pkt.descriptor));
+  return iree_string_view_starts_with(dk, prefix);
+}
+
+static bool loom_low_op_first_imm_i64(loom_module_t* module,
+                                      const loom_low_descriptor_set_t* ds,
+                                      const loom_op_t* op, int64_t* out_val) {
+  *out_val = 0;
+  loom_low_descriptor_packet_t pkt = {0};
+  loom_low_descriptor_packet_initialize(ds, op, &pkt);
+  if (pkt.descriptor == NULL) return false;
+  const loom_low_descriptor_layout_t* layout =
+      loom_low_descriptor_layout(ds, pkt.descriptor);
+  if (layout->immediate_count == 0) return false;
+  bool has_val = false;
+  if (!iree_status_is_ok(loom_low_select_operand_form_read_i64_immediate(
+          module, ds, pkt.descriptor, 0, loom_low_op_attrs(op), &has_val,
+          out_val))) {
+    return false;
+  }
+  return has_val;
+}
+
+static bool loom_low_value_is_wave32_lane_id(
+    loom_module_t* module, const loom_low_descriptor_set_t* ds,
+    loom_value_id_t val) {
+  if (val == LOOM_VALUE_ID_INVALID) return false;
+  const loom_value_t* v = loom_module_value(module, val);
+  if (v == NULL || loom_value_is_block_arg(v)) return false;
+  const loom_op_t* def = loom_value_def_op(v);
+  if (def == NULL) return false;
+  // Match %lane = v_and_b32(.src0_inline) %tid, 31
+  if (loom_low_op_key_starts_with(ds, def, IREE_SV("amdgpu.v_and_b32"))) {
+    int64_t mask = 0;
+    if (def->operand_count == 1 &&
+        loom_low_op_first_imm_i64(module, ds, def, &mask) && mask == 31) {
+      return true;
+    }
+    if (def->operand_count == 2) {
+      for (uint16_t i = 0; i < 2; ++i) {
+        const loom_value_t* ov =
+            loom_module_value(module, loom_op_const_operands(def)[i]);
+        if (ov && !loom_value_is_block_arg(ov)) {
+          const loom_op_t* od = loom_value_def_op(ov);
+          int64_t cv = 0;
+          if (loom_low_op_key_is(ds, od, IREE_SV("amdgpu.v_mov_b32")) &&
+              loom_low_op_first_imm_i64(module, ds, od, &cv) && cv == 31) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+static int32_t loom_low_match_bpermute_xor_k(
+    loom_module_t* module, const loom_low_descriptor_set_t* ds,
+    const loom_op_t* bperm_op) {
+  if (bperm_op->operand_count != 2 || bperm_op->result_count != 1) return 0;
+  // Skip non-zero offset if present.
+  int64_t off = 0;
+  if (loom_low_op_first_imm_i64(module, ds, bperm_op, &off) && off != 0) {
+    return 0;
+  }
+  const loom_value_id_t idx_val = loom_op_const_operands(bperm_op)[0];
+  const loom_value_t* idx_v = loom_module_value(module, idx_val);
+  if (idx_v == NULL || loom_value_is_block_arg(idx_v)) return 0;
+  const loom_op_t* shl_op = loom_value_def_op(idx_v);
+  if (!loom_low_op_key_starts_with(ds, shl_op, IREE_SV("amdgpu.v_lshlrev_b32")) ||
+      shl_op->operand_count != 1) {
+    return 0;
+  }
+  int64_t shamt = 0;
+  if (!loom_low_op_first_imm_i64(module, ds, shl_op, &shamt) || shamt != 2) {
+    return 0;
+  }
+  const loom_value_id_t xl_val = loom_op_const_operands(shl_op)[0];
+  const loom_value_t* xl_v = loom_module_value(module, xl_val);
+  if (xl_v == NULL || loom_value_is_block_arg(xl_v)) return 0;
+  const loom_op_t* xor_op = loom_value_def_op(xl_v);
+  if (!loom_low_op_key_starts_with(ds, xor_op, IREE_SV("amdgpu.v_xor_b32"))) {
+    return 0;
+  }
+  const loom_value_id_t* xops = loom_op_const_operands(xor_op);
+  if (xor_op->operand_count == 1) {
+    int64_t kval = 0;
+    if (loom_low_op_first_imm_i64(module, ds, xor_op, &kval) &&
+        (kval == 1 || kval == 2 || kval == 4 || kval == 8 || kval == 16) &&
+        loom_low_value_is_wave32_lane_id(module, ds, xops[0])) {
+      return (int32_t)kval;
+    }
+    return 0;
+  }
+  if (xor_op->operand_count == 2) {
+    for (uint16_t ci = 0; ci < 2; ++ci) {
+      const loom_value_t* cv = loom_module_value(module, xops[ci]);
+      if (cv == NULL || loom_value_is_block_arg(cv)) continue;
+      const loom_op_t* cdef = loom_value_def_op(cv);
+      int64_t kval = 0;
+      if (loom_low_op_key_is(ds, cdef, IREE_SV("amdgpu.v_mov_b32")) &&
+          loom_low_op_first_imm_i64(module, ds, cdef, &kval) &&
+          (kval == 1 || kval == 2 || kval == 4 || kval == 8 || kval == 16)) {
+        if (loom_low_value_is_wave32_lane_id(module, ds, xops[1u - ci])) {
+          return (int32_t)kval;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+static iree_status_t loom_low_make_single_i64_attr(
+    loom_module_t* module, const loom_low_descriptor_set_t* ds,
+    const loom_low_descriptor_t* desc, iree_arena_allocator_t* arena,
+    int64_t val, loom_named_attr_slice_t* out_attrs) {
+  *out_attrs = (loom_named_attr_slice_t){0};
+  const loom_low_descriptor_layout_t* layout =
+      loom_low_descriptor_layout(ds, desc);
+  if (layout->immediate_count == 0) return iree_ok_status();
+  const loom_low_immediate_t* imm = &ds->immediates[layout->immediate_start];
+  const iree_string_view_t name =
+      loom_low_descriptor_set_string(ds, imm->field_name_string_ref);
+  loom_string_id_t name_id = LOOM_STRING_ID_INVALID;
+  IREE_RETURN_IF_ERROR(loom_module_intern_string(module, name, &name_id));
+  loom_named_attr_t* entry = NULL;
+  IREE_RETURN_IF_ERROR(
+      iree_arena_allocate_array(arena, 1, sizeof(*entry), (void**)&entry));
+  entry[0] = (loom_named_attr_t){
+      .name_id = name_id,
+      .value = loom_attr_i64(val),
+  };
+  *out_attrs = (loom_named_attr_slice_t){.entries = entry, .count = 1};
+  return iree_ok_status();
+}
+
+static iree_status_t loom_low_rewrite_bpermute_butterflies(
+    loom_low_select_operand_forms_state_t* state, loom_rewriter_t* rewriter,
+    loom_func_like_t function) {
+  if (!loom_low_bpermute_dpp_enabled()) return iree_ok_status();
+  const loom_low_descriptor_set_t* ds = state->target->descriptor_set;
+  const loom_low_descriptor_t* d_dpp16 =
+      loom_low_find_descriptor_by_key(ds, IREE_SV("amdgpu.v_mov_b32_dpp16"));
+  const loom_low_descriptor_t* d_permx =
+      loom_low_find_descriptor_by_key(ds, IREE_SV("amdgpu.v_permlanex16_b32"));
+  const loom_low_descriptor_t* d_smov =
+      loom_low_find_descriptor_by_key(ds, IREE_SV("amdgpu.s_mov_b32"));
+  if (d_dpp16 == NULL) return iree_ok_status();
+
+  // Locate a scalar SGPR type from any existing s_mov_b32 in this function.
+  loom_type_t sgpr_type = {0};
+  bool has_sgpr_type = false;
+  loom_region_t* body = loom_func_like_body(function);
+  for (uint16_t bi = 0; bi < body->block_count && !has_sgpr_type; ++bi) {
+    for (loom_op_t* op = body->blocks[bi]->first_op; op; op = op->next_op) {
+      if (op->result_count == 1 &&
+          loom_low_op_key_is(ds, op, IREE_SV("amdgpu.s_mov_b32"))) {
+        sgpr_type = loom_module_value_type(state->module, loom_op_results(op)[0]);
+        has_sgpr_type = true;
+        break;
+      }
+    }
+  }
+
+  for (uint16_t bi = 0; bi < body->block_count; ++bi) {
+    loom_block_t* block = body->blocks[bi];
+    loom_value_id_t s_lo = LOOM_VALUE_ID_INVALID;
+    loom_value_id_t s_hi = LOOM_VALUE_ID_INVALID;
+    for (loom_op_t* op = block->first_op; op;) {
+      loom_op_t* next_op = op->next_op;
+      if (iree_any_bit_set(op->flags, LOOM_OP_FLAG_DEAD) ||
+          !loom_low_op_key_is(ds, op, IREE_SV("amdgpu.ds_bpermute_b32"))) {
+        op = next_op;
+        continue;
+      }
+      const int32_t k = loom_low_match_bpermute_xor_k(state->module, ds, op);
+      if (k == 0) {
+        op = next_op;
+        continue;
+      }
+      const loom_value_id_t src = loom_op_const_operands(op)[1];
+      const loom_type_t res_type =
+          loom_module_value_type(state->module, loom_op_results(op)[0]);
+      loom_op_t* repl = NULL;
+      const loom_value_id_t checkpoint =
+          loom_rewriter_value_checkpoint(rewriter);
+      loom_builder_ip_t saved_ip = loom_builder_save(&rewriter->builder);
+      loom_builder_set_before(&rewriter->builder, op);
+      iree_status_t st = iree_ok_status();
+      if (k == 1 || k == 2 || k == 4 || k == 8) {
+        loom_named_attr_slice_t attrs = {0};
+        st = loom_low_make_single_i64_attr(state->module, ds, d_dpp16,
+                                           state->pass->arena, 0x160 | k,
+                                           &attrs);
+        if (iree_status_is_ok(st)) {
+          loom_value_id_t ops[1] = {src};
+          st = loom_low_build_resolved_descriptor_op(
+              &rewriter->builder, ds, d_dpp16, op->instance_flags, ops, 1,
+              attrs, &res_type, 1, NULL, 0, op->location, &repl);
+        }
+      } else if (k == 16 && d_permx != NULL && d_smov != NULL && has_sgpr_type) {
+        if (s_lo == LOOM_VALUE_ID_INVALID) {
+          loom_named_attr_slice_t a_lo = {0}, a_hi = {0};
+          loom_op_t *op_lo = NULL, *op_hi = NULL;
+          st = loom_low_make_single_i64_attr(state->module, ds, d_smov,
+                                             state->pass->arena, 0x76543210LL,
+                                             &a_lo);
+          if (iree_status_is_ok(st)) {
+            st = loom_low_build_resolved_descriptor_const(
+                &rewriter->builder, ds, d_smov, a_lo, sgpr_type, op->location,
+                &op_lo);
+          }
+          if (iree_status_is_ok(st)) {
+            st = loom_low_make_single_i64_attr(state->module, ds, d_smov,
+                                               state->pass->arena,
+                                               0xfedcba98LL, &a_hi);
+          }
+          if (iree_status_is_ok(st)) {
+            st = loom_low_build_resolved_descriptor_const(
+                &rewriter->builder, ds, d_smov, a_hi, sgpr_type, op->location,
+                &op_hi);
+          }
+          if (iree_status_is_ok(st)) {
+            s_lo = loom_op_results(op_lo)[0];
+            s_hi = loom_op_results(op_hi)[0];
+          }
+        }
+        if (iree_status_is_ok(st)) {
+          loom_value_id_t ops[3] = {src, s_lo, s_hi};
+          st = loom_low_build_resolved_descriptor_op(
+              &rewriter->builder, ds, d_permx, op->instance_flags, ops, 3,
+              (loom_named_attr_slice_t){0}, &res_type, 1, NULL, 0, op->location,
+              &repl);
+        }
+      }
+      loom_builder_restore(&rewriter->builder, saved_ip);
+      IREE_RETURN_IF_ERROR(st);
+      if (repl != NULL) {
+        loom_target_function_version_t* version =
+            loom_target_function_version_cast(state->pass->function_version);
+        if (version != NULL) {
+          IREE_RETURN_IF_ERROR(
+              loom_low_memory_access_map_replace(version->memory_accesses, op, repl));
+        }
+        const loom_value_id_t* rvals = loom_op_results(repl);
+        IREE_RETURN_IF_ERROR(loom_rewriter_preserve_result_names_on_new_values(
+            rewriter, op, rvals, repl->result_count, checkpoint));
+        IREE_RETURN_IF_ERROR(loom_rewriter_replace_all_uses_and_erase(
+            rewriter, op, rvals, repl->result_count));
+        state->changed = true;
+        loom_pass_mark_changed(state->pass);
+      }
+      op = next_op;
+    }
+  }
+  return iree_ok_status();
+}
+
 static iree_status_t loom_low_select_operand_forms_function(
     loom_pass_t* pass, loom_module_t* module, loom_func_like_t function,
     const loom_low_descriptor_registry_t* descriptor_registry,
@@ -1490,6 +1793,25 @@ static iree_status_t loom_low_select_operand_forms_function(
       descriptor_registry, emitter, &target));
   if (!target.descriptor_set) {
     return iree_ok_status();
+  }
+
+  {
+    loom_rewriter_t bperm_rewriter;
+    loom_rewriter_initialize(&bperm_rewriter, module, pass->arena);
+    loom_low_select_operand_forms_state_t bperm_state = {
+        .pass = pass,
+        .statistics = loom_low_select_operand_forms_statistics(pass),
+        .module = module,
+        .function_op = function.op,
+        .target = &target,
+    };
+    iree_status_t bperm_status = loom_low_rewrite_bpermute_butterflies(
+        &bperm_state, &bperm_rewriter, function);
+    loom_rewriter_deinitialize(&bperm_rewriter);
+    IREE_RETURN_IF_ERROR(bperm_status);
+    if (bperm_state.changed) {
+      loom_pass_value_fact_owner_invalidate(pass->value_facts);
+    }
   }
 
   const loom_low_operand_form_plan_bounds_t plan_bounds =
