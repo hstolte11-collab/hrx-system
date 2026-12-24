@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include "loom/target/emit/native/amdgpu/assembly.h"
+#include <stdlib.h>
 
 #include <inttypes.h>
 
@@ -519,6 +520,24 @@ static iree_status_t loom_amdgpu_append_packet_immediate_named_modifier(
 
   const iree_string_view_t name = loom_native_assembly_descriptor_string(
       descriptor_set, native_value->literal_string_ref);
+  if (native_value->target_format_id ==
+      LOOM_AMDGPU_NATIVE_ASM_IMMEDIATE_FORMAT_NAMED_FLAG) {
+    static int strip_store_nt = -1;
+    if (strip_store_nt < 0) {
+      const char* env = getenv("LOOM_STRIP_STORE_NT");
+      strip_store_nt = (env != NULL && env[0] != '\0' && atoi(env) != 0) ? 1 : 0;
+    }
+    if (strip_store_nt != 0 &&
+        (iree_string_view_equal(name, IREE_SV("slc")) ||
+         iree_string_view_equal(name, IREE_SV("dlc")))) {
+      const iree_string_view_t dkey = loom_native_assembly_descriptor_string(
+          descriptor_set,
+          loom_low_descriptor_key_string_ref(descriptor_set, descriptor));
+      if (iree_string_view_starts_with(dkey, IREE_SV("amdgpu.global_store_"))) {
+        return iree_ok_status();
+      }
+    }
+  }
   switch (native_value->target_format_id) {
     case LOOM_AMDGPU_NATIVE_ASM_IMMEDIATE_FORMAT_NAMED_BIT_LIST: {
       IREE_ASSERT(native_value->bit_width > 0 && native_value->bit_width < 64);

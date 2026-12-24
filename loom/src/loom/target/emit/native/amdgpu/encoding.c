@@ -7,6 +7,7 @@
 #include "loom/target/emit/native/amdgpu/encoding.h"
 
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "loom/codegen/low/descriptors.h"
@@ -645,6 +646,31 @@ static uint64_t loom_amdgpu_read_immediate_encoding_field_value(
       state->inputs.schedule->target.descriptor_set, packet->descriptor,
       descriptor_immediate_index);
   uint64_t value = (uint64_t)loom_low_packet_immediate_i64(packet, immediate);
+  if (value != 0) {
+    static int strip_store_nt = -1;
+    if (strip_store_nt < 0) {
+      const char* env = getenv("LOOM_STRIP_STORE_NT");
+      strip_store_nt = (env != NULL && env[0] != '\0' && atoi(env) != 0) ? 1 : 0;
+    }
+    if (strip_store_nt != 0) {
+      const loom_low_descriptor_set_t* ds =
+          state->inputs.schedule->target.descriptor_set;
+      const iree_string_view_t fname =
+          loom_low_descriptor_set_string(ds, immediate->field_name_string_ref);
+      if (iree_string_view_equal(fname, IREE_SV("SLC")) ||
+          iree_string_view_equal(fname, IREE_SV("DLC")) ||
+          iree_string_view_equal(fname, IREE_SV("slc")) ||
+          iree_string_view_equal(fname, IREE_SV("dlc")) ||
+          iree_string_view_equal(fname, IREE_SV("CPOL")) ||
+          iree_string_view_equal(fname, IREE_SV("cpol"))) {
+        const iree_string_view_t dkey = loom_low_descriptor_set_string(
+            ds, loom_low_descriptor_key_string_ref(ds, packet->descriptor));
+        if (iree_string_view_starts_with(dkey, IREE_SV("amdgpu.global_store_"))) {
+          value = 0;
+        }
+      }
+    }
+  }
   if (immediate->kind == LOOM_LOW_IMMEDIATE_KIND_SIGNED) {
     value &= loom_amdgpu_low_bit_mask(immediate->bit_width);
   }
