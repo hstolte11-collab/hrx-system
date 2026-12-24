@@ -173,6 +173,8 @@ typedef enum loom_amdgpu_vopd_rejection_reason_e {
   LOOM_AMDGPU_VOPD_REJECTION_REASON_SECOND_PACKET_HAS_INSERTION = 5,
   // VOPD compression would invalidate the active TRANS-result wait proof.
   LOOM_AMDGPU_VOPD_REJECTION_REASON_TRANS_RESULT_WINDOW = 6,
+  // VOPD compression would induce an unprofitable s_delay_alu or s_nop.
+  LOOM_AMDGPU_VOPD_REJECTION_REASON_DELAY_ALU_UNPROFITABLE = 7,
 } loom_amdgpu_vopd_rejection_reason_t;
 
 typedef enum loom_amdgpu_vopd_register_constraint_flag_bits_e {

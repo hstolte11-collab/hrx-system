@@ -8,6 +8,7 @@
 
 #include <inttypes.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "loom/codegen/low/diagnostics.h"
@@ -172,6 +173,8 @@ iree_string_view_t loom_amdgpu_vopd_rejection_reason_name(
       return IREE_SV("second_packet_has_insertion");
     case LOOM_AMDGPU_VOPD_REJECTION_REASON_TRANS_RESULT_WINDOW:
       return IREE_SV("trans_result_window");
+    case LOOM_AMDGPU_VOPD_REJECTION_REASON_DELAY_ALU_UNPROFITABLE:
+      return IREE_SV("delay_alu_unprofitable");
     case LOOM_AMDGPU_VOPD_REJECTION_REASON_UNKNOWN:
     default:
       return IREE_SV("unknown");
@@ -453,6 +456,32 @@ static iree_status_t loom_amdgpu_vopd_try_hoist_memory_waits(
   // Ensure any actions strictly between first and second are non-materialized.
   for (iree_host_size_t i = insert_pos; i < second_start; ++i) {
     if (actions[i].kind == LOOM_AMDGPU_WAIT_PLAN_ACTION_PLANNED) {
+      return iree_ok_status();
+    }
+  }
+  // Cost-model gate: NEVER hoist a blocking memory wait ahead of an
+  // independent ready |first| unless |first| already waits at least as tightly.
+  uint16_t first_target[LOOM_AMDGPU_WAIT_COUNTER_SLOT_COUNT + 1];
+  for (uint32_t c = 0; c <= LOOM_AMDGPU_WAIT_COUNTER_SLOT_COUNT; ++c) {
+    first_target[c] = UINT16_MAX;
+  }
+  for (iree_host_size_t i = 0; i < insert_pos; ++i) {
+    const loom_amdgpu_wait_plan_action_t* a = &actions[i];
+    if (a->block_index != block_index ||
+        a->scheduled_ordinal != first_ordinal ||
+        a->kind != LOOM_AMDGPU_WAIT_PLAN_ACTION_PLANNED ||
+        a->counter_id > LOOM_AMDGPU_WAIT_COUNTER_SLOT_COUNT) {
+      continue;
+    }
+    if (a->target_count < first_target[a->counter_id]) {
+      first_target[a->counter_id] = a->target_count;
+    }
+  }
+  for (iree_host_size_t i = second_start; i < second_end; ++i) {
+    const loom_amdgpu_wait_plan_action_t* a = &actions[i];
+    if (a->counter_id > LOOM_AMDGPU_WAIT_COUNTER_SLOT_COUNT ||
+        first_target[a->counter_id] == UINT16_MAX ||
+        a->target_count < first_target[a->counter_id]) {
       return iree_ok_status();
     }
   }
@@ -1085,31 +1114,46 @@ static void loom_amdgpu_vopd_analyze_pair(
     return;
   }
 
-  loom_amdgpu_vopd_candidate_pair_t candidate = {
-      .x = out_analysis->first_component,
-      .y = out_analysis->second_component,
-  };
-  out_analysis->rejection_reason =
-      LOOM_AMDGPU_VOPD_REJECTION_REASON_COMPONENT_OPCODE_MISMATCH;
-  if (!loom_amdgpu_vopd_pair_reason_for_components(
-          &out_analysis->first_component, &out_analysis->second_component,
-          &candidate.reason)) {
-    return;
-  }
   out_analysis->rejection_reason =
       LOOM_AMDGPU_VOPD_REJECTION_REASON_FIRST_RESULT_USED_BY_SECOND;
   if (loom_amdgpu_vopd_component_result_is_used_by(first, second)) {
     return;
   }
-  out_analysis->rejection_reason = loom_amdgpu_vopd_candidate_pair_resolve(
-      &candidate, &out_analysis->register_constraint_flags);
-  if (out_analysis->rejection_reason !=
-      LOOM_AMDGPU_VOPD_REJECTION_REASON_UNKNOWN) {
-    return;
+  // Try (first=X, second=Y) first; if opcode/lane mismatch or bank conflict,
+  // also try (second=X, first=Y) when strictly independent (e.g. and ; dot2 ->
+  // v_dual_dot2acc_f32_f16 :: v_dual_and_b32 since and/add_nc/lshlrev are Y-only).
+  const bool can_swap_xy =
+      !loom_amdgpu_vopd_component_result_is_used_by(second, first);
+  for (int swap = 0; swap < (can_swap_xy ? 2 : 1); ++swap) {
+    loom_amdgpu_vopd_candidate_pair_t candidate = {
+        .x = swap ? out_analysis->second_component : out_analysis->first_component,
+        .y = swap ? out_analysis->first_component : out_analysis->second_component,
+    };
+    loom_amdgpu_vopd_pair_reason_t reason = LOOM_AMDGPU_VOPD_PAIR_REASON_UNKNOWN;
+    if (!loom_amdgpu_vopd_pair_reason_for_components(
+            &candidate.x, &candidate.y, &reason)) {
+      if (swap == 0) {
+        out_analysis->rejection_reason =
+            LOOM_AMDGPU_VOPD_REJECTION_REASON_COMPONENT_OPCODE_MISMATCH;
+      }
+      continue;
+    }
+    candidate.reason = reason;
+    loom_amdgpu_vopd_register_constraint_flags_t cflags = 0;
+    loom_amdgpu_vopd_rejection_reason_t rj =
+        loom_amdgpu_vopd_candidate_pair_resolve(&candidate, &cflags);
+    if (rj == LOOM_AMDGPU_VOPD_REJECTION_REASON_UNKNOWN) {
+      out_analysis->candidate = candidate;
+      out_analysis->register_constraint_flags = 0;
+      out_analysis->matched = true;
+      out_analysis->rejection_reason = LOOM_AMDGPU_VOPD_REJECTION_REASON_UNKNOWN;
+      return;
+    }
+    if (swap == 0) {
+      out_analysis->rejection_reason = rj;
+      out_analysis->register_constraint_flags = cflags;
+    }
   }
-  out_analysis->candidate = candidate;
-  out_analysis->matched = true;
-  out_analysis->rejection_reason = LOOM_AMDGPU_VOPD_REJECTION_REASON_UNKNOWN;
 }
 
 static loom_amdgpu_vopd_component_t loom_amdgpu_vopd_final_component(
@@ -1257,6 +1301,124 @@ static void loom_amdgpu_vopd_commit_static_packet(
       quiescent_boundary);
 }
 
+
+static bool loom_amdgpu_vopd_delay_gate_enabled(void) {
+  static int cached = -1;
+  if (cached < 0) {
+    const char* env = getenv("LOOM_VOPD_DELAY_GATE");
+    cached = (env && env[0] != '\0') ? (atoi(env) != 0 ? 1 : 0) : 1;
+  }
+  return cached != 0;
+}
+
+static bool loom_amdgpu_vopd_vgpr_overlaps(
+    const loom_low_allocation_table_t* allocation,
+    const loom_low_packet_view_t* producer,
+    const loom_low_packet_view_t* consumer) {
+  for (uint16_t ri = 0; ri < producer->node->result_count; ++ri) {
+    const loom_low_allocation_assignment_t* def =
+        loom_low_packet_result_assignment(allocation, producer, ri);
+    if (def == NULL ||
+        def->location_kind != LOOM_LOW_ALLOCATION_LOCATION_PHYSICAL_REGISTER ||
+        def->descriptor_reg_class_id != LOOM_AMDGPU_REG_CLASS_ID_VGPR) {
+      continue;
+    }
+    const uint32_t d0 = def->location_base;
+    const uint32_t d1 = d0 + def->location_count;
+    for (uint16_t oi = 0; oi < consumer->node->operand_count; ++oi) {
+      const loom_low_allocation_assignment_t* use =
+          loom_low_packet_operand_assignment(allocation, consumer, oi);
+      if (use == NULL ||
+          use->location_kind != LOOM_LOW_ALLOCATION_LOCATION_PHYSICAL_REGISTER ||
+          use->descriptor_reg_class_id != LOOM_AMDGPU_REG_CLASS_ID_VGPR) {
+        continue;
+      }
+      const uint32_t u0 = use->location_base;
+      const uint32_t u1 = u0 + use->location_count;
+      if (d0 < u1 && u0 < d1) return true;
+    }
+  }
+  return false;
+}
+
+static bool loom_amdgpu_vopd_pair_is_delay_alu_profitable(
+    const loom_amdgpu_vopd_plan_builder_t* builder,
+    const loom_low_schedule_block_t* block,
+    const loom_low_packet_view_t* first,
+    const loom_low_packet_view_t* second,
+    const loom_amdgpu_vopd_candidate_pair_t* candidate) {
+  if (!loom_amdgpu_vopd_delay_gate_enabled()) return true;
+  if (iree_any_bit_set(candidate->flags, LOOM_AMDGPU_VOPD_PAIR_FLAG_LITERAL)) {
+    return false;
+  }
+  const uint32_t block_end =
+      (uint32_t)(block->scheduled_node_start + block->scheduled_node_count);
+  const loom_low_descriptor_set_t* descriptor_set =
+      builder->schedule->target.descriptor_set;
+  const uint32_t valu_mask =
+      LOOM_AMDGPU_DESCRIPTOR_TRAIT_VECTOR_ALU |
+      LOOM_AMDGPU_DESCRIPTOR_TRAIT_MATRIX;
+  uint32_t saved_issue_q = 2u;
+  uint32_t extra_delay_insns = 0;
+  uint32_t extra_stall_q = 0;
+  uint32_t valu_after = 0;
+  for (uint32_t ci = second->packet_index + 1u;
+       ci < block_end && valu_after < 5u; ++ci) {
+    const loom_low_packet_view_t cons =
+        loom_low_packet_at(builder->schedule, ci);
+    if (cons.descriptor == NULL) continue;
+    const loom_amdgpu_descriptor_traits_t ctraits =
+        loom_amdgpu_descriptor_traits(descriptor_set, cons.descriptor);
+    if (!iree_any_bit_set(ctraits, valu_mask)) {
+      if (iree_any_bit_set(ctraits, LOOM_AMDGPU_DESCRIPTOR_TRAIT_VECTOR_MEMORY)) {
+        break;
+      }
+      continue;
+    }
+    ++valu_after;
+    uint32_t valu_before = 0;
+    uint32_t distinct_hits_after = 0;
+    if (valu_after <= 4u) {
+      if (loom_amdgpu_vopd_vgpr_overlaps(builder->allocation, first, &cons)) {
+        ++distinct_hits_after;
+      }
+      if (loom_amdgpu_vopd_vgpr_overlaps(builder->allocation, second, &cons)) {
+        ++distinct_hits_after;
+      }
+    }
+    for (int32_t pi = (int32_t)first->packet_index - 1;
+         pi >= (int32_t)block->scheduled_node_start && valu_before < 5u; --pi) {
+      const loom_low_packet_view_t prod =
+          loom_low_packet_at(builder->schedule, (uint32_t)pi);
+      if (prod.descriptor == NULL) continue;
+      const loom_amdgpu_descriptor_traits_t ptraits =
+          loom_amdgpu_descriptor_traits(descriptor_set, prod.descriptor);
+      if (!iree_any_bit_set(ptraits, valu_mask)) {
+        if (iree_any_bit_set(ptraits, LOOM_AMDGPU_DESCRIPTOR_TRAIT_VECTOR_MEMORY)) {
+          break;
+        }
+        continue;
+      }
+      ++valu_before;
+      if (!loom_amdgpu_vopd_vgpr_overlaps(builder->allocation, &prod, &cons)) {
+        continue;
+      }
+      const uint32_t d_old = valu_before + 1u + valu_after;
+      const uint32_t d_new = valu_before + valu_after;
+      if (d_new <= 4u) ++distinct_hits_after;
+      if (d_old >= 5u && d_new == 4u) {
+        ++extra_delay_insns;
+        extra_stall_q += 3u;
+      } else if (d_old <= 4u && d_new < d_old) {
+        extra_stall_q += 1u;
+      }
+    }
+    if (distinct_hits_after >= 3u) return false;
+  }
+  if (extra_delay_insns != 0) return false;
+  return saved_issue_q > extra_stall_q;
+}
+
 static iree_status_t loom_amdgpu_vopd_plan_block(
     loom_amdgpu_vopd_plan_builder_t* builder, uint16_t block_index,
     const loom_low_schedule_block_t* block) {
@@ -1324,6 +1486,18 @@ static iree_status_t loom_amdgpu_vopd_plan_block(
         first = second;
         continue;
       }
+    }
+    if (!loom_amdgpu_vopd_pair_is_delay_alu_profitable(
+            builder, block, &first.packet, &second.packet,
+            &analysis.candidate)) {
+      loom_amdgpu_vopd_append_rejection(
+          builder, &first.packet, &second.packet, &analysis,
+          LOOM_AMDGPU_VOPD_REJECTION_REASON_DELAY_ALU_UNPROFITABLE);
+      IREE_RETURN_IF_ERROR(loom_amdgpu_vopd_advance_trans_result_packet(
+          builder, &first.packet));
+      loom_amdgpu_vopd_commit_static_packet(builder, &first);
+      first = second;
+      continue;
     }
     loom_amdgpu_vopd_append_pair(builder, &first.packet, &second.packet,
                                  &analysis.candidate);

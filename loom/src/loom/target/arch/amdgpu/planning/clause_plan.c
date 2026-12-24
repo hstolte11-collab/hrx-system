@@ -18,6 +18,8 @@ typedef enum loom_amdgpu_clause_class_e {
   LOOM_AMDGPU_CLAUSE_CLASS_VMEM_LOAD = 1,
   LOOM_AMDGPU_CLAUSE_CLASS_LDS_LOAD = 2,
   LOOM_AMDGPU_CLAUSE_CLASS_SMEM_LOAD = 3,
+  LOOM_AMDGPU_CLAUSE_CLASS_VMEM_STORE = 4,
+  LOOM_AMDGPU_CLAUSE_CLASS_LDS_STORE = 5,
 } loom_amdgpu_clause_class_t;
 
 typedef enum loom_amdgpu_clause_packet_flag_bits_e {
@@ -65,8 +67,7 @@ static bool loom_amdgpu_clause_is_explicit_s_clause(
 static loom_amdgpu_clause_class_t loom_amdgpu_clause_classify_packet(
     const loom_low_descriptor_set_t* descriptor_set,
     const loom_low_packet_view_t* packet) {
-  if (packet->descriptor == NULL || packet->node->op == NULL ||
-      packet->node->op->result_count == 0) {
+  if (packet->descriptor == NULL || packet->node->op == NULL) {
     return LOOM_AMDGPU_CLAUSE_CLASS_NONE;
   }
   if (loom_amdgpu_descriptor_instruction_count(descriptor_set,
@@ -78,8 +79,6 @@ static loom_amdgpu_clause_class_t loom_amdgpu_clause_classify_packet(
                                                  packet->descriptor_ordinal);
   const loom_low_instruction_class_flags_t flags = view->instruction_class_flags;
   const loom_low_instruction_class_flags_t forbidden =
-      LOOM_LOW_INSTRUCTION_CLASS_FLAG_GLOBAL_STORE |
-      LOOM_LOW_INSTRUCTION_CLASS_FLAG_BUFFER_STORE |
       LOOM_LOW_INSTRUCTION_CLASS_FLAG_FLAT_MEMORY |
       LOOM_LOW_INSTRUCTION_CLASS_FLAG_ATOMIC |
       LOOM_LOW_INSTRUCTION_CLASS_FLAG_CACHE |
@@ -90,8 +89,22 @@ static loom_amdgpu_clause_class_t loom_amdgpu_clause_classify_packet(
   if (iree_any_bit_set(flags, forbidden)) {
     return LOOM_AMDGPU_CLAUSE_CLASS_NONE;
   }
-  if (loom_amdgpu_clause_descriptor_has_write_effect(descriptor_set,
-                                                     packet->descriptor)) {
+  const bool has_write = loom_amdgpu_clause_descriptor_has_write_effect(
+      descriptor_set, packet->descriptor);
+  if (packet->node->op->result_count == 0) {
+    if (iree_any_bit_set(flags, LOOM_LOW_INSTRUCTION_CLASS_FLAG_GLOBAL_STORE |
+                                    LOOM_LOW_INSTRUCTION_CLASS_FLAG_BUFFER_STORE)) {
+      return LOOM_AMDGPU_CLAUSE_CLASS_VMEM_STORE;
+    }
+    if (has_write &&
+        iree_any_bit_set(flags, LOOM_LOW_INSTRUCTION_CLASS_FLAG_LOCAL_MEMORY)) {
+      return LOOM_AMDGPU_CLAUSE_CLASS_LDS_STORE;
+    }
+    return LOOM_AMDGPU_CLAUSE_CLASS_NONE;
+  }
+  if (has_write ||
+      iree_any_bit_set(flags, LOOM_LOW_INSTRUCTION_CLASS_FLAG_GLOBAL_STORE |
+                                  LOOM_LOW_INSTRUCTION_CLASS_FLAG_BUFFER_STORE)) {
     return LOOM_AMDGPU_CLAUSE_CLASS_NONE;
   }
   if (iree_any_bit_set(flags, LOOM_LOW_INSTRUCTION_CLASS_FLAG_GLOBAL_LOAD |
@@ -386,9 +399,14 @@ iree_status_t loom_amdgpu_clause_plan_build(
         }
       }
 
+      const uint32_t max_clause_len =
+          (run_class == LOOM_AMDGPU_CLAUSE_CLASS_LDS_LOAD ||
+           run_class == LOOM_AMDGPU_CLAUSE_CLASS_LDS_STORE)
+              ? 8u
+              : LOOM_AMDGPU_CLAUSE_MAX_INSTRUCTIONS;
       const bool can_extend =
           run_count > 0 && run_class == cls &&
-          run_count < LOOM_AMDGPU_CLAUSE_MAX_INSTRUCTIONS &&
+          run_count < max_clause_len &&
           !run_last_has_post_insertion &&
           !iree_any_bit_set(pflags,
                             LOOM_AMDGPU_CLAUSE_PACKET_FLAG_PRE_INSERTION) &&
