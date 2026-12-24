@@ -19,6 +19,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @branch_capture(%seed: reg<amd
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -45,6 +46,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @source_copy_capture(%seed: re
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -71,6 +73,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @writer_copy_capture(%seed: re
   v_fmac_f32 v4, v0, v0
   v_mov_b32 v3, v2
 .Lbb1:
+  s_clause 1
   global_store_b64 v1, v[2:3], s[0:1] offset:0
   global_store_b32 v1, v4, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -97,6 +100,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @mixed_capture(%seed: reg<amdg
   global_store_b64 v2, v[4:5], s[0:1] offset:16
   v_fmac_f32 v0, v1, v1
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -123,6 +127,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @required_alias_capture(%seed:
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -146,6 +151,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @distinct_capture(%seed: reg<a
   v_mov_b32 v2, v0
   v_fmac_f32 v0, v3, v3
 .Lbb1:
+  s_clause 1
   global_store_b64 v1, v[2:3], s[0:1] offset:0
   global_store_b32 v1, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -175,6 +181,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @lane_capture(%seed: reg<amdgp
   v_mov_b32 v5, v4
 .Lbb1:
   global_store_b32 v2, v4, s[0:1] offset:0
+  s_clause 1
   global_store_b32 v2, v5, s[0:1] offset:4
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -204,6 +211,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @capture_between_writes(%seed:
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -230,6 +238,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @capture_after_last_write(%see
   v_mov_b32 v0, v2
   v_mov_b32 v1, v2
 .Lbb1:
+  s_clause 1
   global_store_b64 v3, v[0:1], s[0:1] offset:0
   global_store_b32 v3, v2, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -276,6 +285,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @duplicate_required_aliases(%s
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -354,6 +364,7 @@ low.func.def target<amdgpu.rdna3.core>(@target) @rdna3_capture(%seed: reg<amdgpu
   s_delay_alu instid0(VALU_DEP_2)
   v_mov_b32 v5, v4
 .Lbb1:
+  s_clause 1
   global_store_b64 v2, v[4:5], s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)

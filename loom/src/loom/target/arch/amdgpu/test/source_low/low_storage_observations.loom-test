@@ -41,6 +41,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @loop_preserves_tuple_componen
 .Lbb3:
   v_mov_b32 v2, v3
 .Lbb4:
+  s_clause 1
   global_store_b64 v0, v[2:3], s[2:3] offset:0
   global_store_b32 v0, v1, s[2:3] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -85,6 +86,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @join_preserves_prior_tuple(%a
 .Lbb4:
   v_mov_b32 v5, v4
 .Lbb5:
+  s_clause 1
   global_store_b64 v1, v[4:5], s[0:1] offset:0
   global_store_b32 v1, v0, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -114,6 +116,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @tied_copy_preserves_tuple_com
   v_fmac_f32 v4, v0, v0
   v_mov_b32 v3, v2
 .Lbb1:
+  s_clause 1
   global_store_b64 v1, v[2:3], s[0:1] offset:0
   global_store_b32 v1, v4, s[0:1] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -171,6 +174,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @nested_tuple_preserves_compon
   v_mov_b32 v10, v0
   v_mov_b32 v11, v1
 .Lbb4:
+  s_clause 1
   global_store_b128 v2, v[8:11], s[2:3] offset:0
   global_store_b64 v2, v[4:5], s[2:3] offset:16
   s_waitcnt_vscnt vscnt(0)
@@ -220,6 +224,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @only_observed_slice_survives(
 .Lbb3:
   v_mov_b32 v1, v0
 .Lbb4:
+  s_clause 1
   global_store_b64 v2, v[0:1], s[2:3] offset:0
   global_store_b32 v2, v4, s[2:3] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -446,6 +451,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @required_alias_preserves_tupl
 .Lbb3:
   v_mov_b32 v2, v3
 .Lbb4:
+  s_clause 1
   global_store_b64 v0, v[2:3], s[2:3] offset:0
   global_store_b32 v0, v1, s[2:3] offset:8
   s_waitcnt_vscnt vscnt(0)
@@ -538,6 +544,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @required_alias_preserves_dire
   s_add_u32 s1, s1, 1
   s_branch .Lbb1
 .Lbb3:
+  s_clause 1
   global_store_b32 v0, v1, s[2:3] offset:0
   global_store_b32 v0, v3, s[2:3] offset:4
   s_waitcnt_vscnt vscnt(0)

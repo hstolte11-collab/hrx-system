@@ -19,6 +19,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @original_read_alias_write(%se
   v_mov_b32 v3, v0
   v_fmac_f32 v0, v1, v1
 .Lbb1:
+  s_clause 1
   global_store_b32 v2, v3, s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:4
   s_waitcnt_vscnt vscnt(0)
@@ -89,6 +90,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @sibling_aliases(%seed: reg<am
   v_mov_b32 v3, v0
   v_fmac_f32 v0, v1, v1
 .Lbb1:
+  s_clause 1
   global_store_b32 v2, v3, s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:4
   s_waitcnt_vscnt vscnt(0)
@@ -281,6 +283,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @cross_block_alias_ancestry(%s
   v_mov_b32 v3, v0
   v_fmac_f32 v0, v1, v1
 .Lbb2:
+  s_clause 1
   global_store_b32 v2, v3, s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:4
   s_waitcnt_vscnt vscnt(0)
@@ -387,6 +390,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @preserved_half_before_full_wr
   s_waitcnt vmcnt(63) lgkmcnt(0)
   v_fmac_f32 v0, v1, v1
 .Lbb1:
+  s_clause 1
   global_store_b32 v2, v3, s[0:1] offset:0
   global_store_b32 v2, v0, s[0:1] offset:4
   s_waitcnt_vscnt vscnt(0)

@@ -79,6 +79,7 @@ low.func.def schedule(locked) target<amdgpu.rdna3.core>(@target) @sparse_store_f
   return
 }
 // ----
+0xBF850004
 0xDC6A0000
 0x00000100
 0xDC6A000C
@@ -274,6 +275,7 @@ low.func.def schedule(locked) target<amdgpu.rdna3.core>(@target) @sparse_immedia
 }
 
 // ----
+  s_clause 3
   global_store_b32 v0, v1, s[0:1] offset:0
   global_store_b32 v0, v1, s[0:1] offset:-16
   global_store_b32 v0, v1, s[0:1] offset:0 slc

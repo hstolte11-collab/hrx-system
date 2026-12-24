@@ -166,6 +166,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_wmma_half_result_st
   v_cvt_f32_f16 v2, v5
   v_cvt_f32_f16 v3, v6
   v_cvt_f32_f16 v4, v7
+  s_clause 3
   global_store_b32 v1, v0, s[0:1] offset:0
   global_store_b32 v1, v2, s[0:1] offset:4
   global_store_b32 v1, v3, s[0:1] offset:8

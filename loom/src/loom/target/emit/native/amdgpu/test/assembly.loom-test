@@ -923,6 +923,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmaak_pair(%re
 
 // ----
   v_dual_fmaak_f32 v5, v0, v1, 0x3f800000 :: v_dual_fmaak_f32 v6, v3, v4, 0x3f800000
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -947,6 +948,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_fmamk(%resource: re
 
 // ----
   v_fmamk_f32 v3, v0, 0x3f800000, v2
+  s_clause 2
   buffer_store_dword v3, v1, s[0:3], s4 offen offset:0
   buffer_store_dword v0, v1, s[0:3], s4 offen offset:4
   buffer_store_dword v2, v1, s[0:3], s4 offen offset:8
@@ -968,6 +970,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_fmamk_assembly(%res
 
 // ----
   v_fmamk_f32 v3, v0, 0x3f800000, v2
+  s_clause 2
   buffer_store_dword v3, v1, s[0:3], s4 offen offset:0
   buffer_store_dword v0, v1, s[0:3], s4 offen offset:4
   buffer_store_dword v2, v1, s[0:3], s4 offen offset:8
@@ -993,6 +996,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmamk_pair(%re
 
 // ----
   v_dual_fmamk_f32 v5, v0, 0x3f800000, v1 :: v_dual_fmamk_f32 v6, v3, 0x3f800000, v4
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -1021,6 +1025,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmamk_pair_ass
 
 // ----
   v_dual_fmamk_f32 v5, v0, 0x3f800000, v1 :: v_dual_fmamk_f32 v6, v3, 0x3f800000, v4
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -1050,6 +1055,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmamk_literal_
 // ----
   v_fmamk_f32 v5, v0, 0x3f800000, v1
   v_fmamk_f32 v6, v3, 0x40000000, v4
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -1078,6 +1084,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmaak_pair_ass
 
 // ----
   v_dual_fmaak_f32 v5, v0, v1, 0x3f800000 :: v_dual_fmaak_f32 v6, v3, v4, 0x3f800000
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -1107,6 +1114,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_vopd_fmaak_literal_
 // ----
   v_fmaak_f32 v5, v0, v1, 0x3f800000
   v_fmaak_f32 v6, v3, v4, 0x40000000
+  s_clause 5
   buffer_store_dword v5, v2, s[0:3], s4 offen offset:0
   buffer_store_dword v6, v2, s[0:3], s4 offen offset:4
   buffer_store_dword v0, v2, s[0:3], s4 offen offset:8
@@ -1841,6 +1849,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_scc_selects_with_in
   s_delay_alu instid0(SALU_CYCLE_1)
   s_cselect_b32 s0, s4, s5
   v_mov_b32 v2, s0
+  s_clause 1
   buffer_store_dword v1, v0, s[8:11], s6 offen offset:0
   buffer_store_dword v2, v0, s[8:11], s6 offen offset:4
   s_waitcnt_vscnt vscnt(0)
@@ -2701,6 +2710,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx11_target) @gfx11_stress_fragment(%s0
   v_add_u32 v0, v0, v3
   buffer_store_dword v0, v2, s[4:7], s0 offen offset:8
   s_waitcnt vmcnt(0) lgkmcnt(63)
+  s_clause 1
   buffer_store_b128 v[4:7], v2, s[4:7], s10 offen offset:32
   buffer_store_b128 v[8:11], v2, s[4:7], s8 offen offset:48
   s_waitcnt_depctr depctr(0)
@@ -3271,6 +3281,7 @@ low.func.def target<amdgpu.rdna3.core>(@gfx_target) @wait_cross_block_descriptor
   s_cbranch_scc0 .Lbb2
 .Lbb1:
   s_waitcnt vmcnt(63) lgkmcnt(0)
+  s_clause 1
   global_store_b32 v1, v0, s[6:7] offset:0
   global_store_b32 v1, v2, s[6:7] offset:4
   s_waitcnt_vscnt vscnt(0)

@@ -58,6 +58,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @surviving_alias_without_write
 
 // ----
   v_mov_b32 v0, v1
+  s_clause 1
   global_store_b64 v2, v[0:1], s[0:1] offset:0
   global_store_b32 v2, v1, s[0:1] offset:0
   s_waitcnt_vscnt vscnt(0)
@@ -87,6 +88,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @two_inherited_aliases(%seed: 
   v_fmac_f32 v1, v3, v3
   s_delay_alu instid0(VALU_DEP_1)
   v_fmac_f32 v3, v1, v1
+  s_clause 1
   global_store_b32 v4, v1, s[0:1] offset:16
   global_store_b32 v4, v3, s[0:1] offset:20
   s_waitcnt_vscnt vscnt(0)
@@ -110,6 +112,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @partially_inherited_tuple(%se
   v_mov_b32 v3, v0
   v_mov_b32 v4, v0
   v_mov_b32 v5, v1
+  s_clause 2
   global_store_b96 v2, v[3:5], s[0:1] offset:0
   global_store_b64 v2, v[0:1], s[0:1] offset:0
   global_store_b32 v2, v1, s[0:1] offset:0
@@ -134,6 +137,7 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @fully_inherited_tuple(%seed: 
   v_mov_b32 v5, v1
   v_mov_b32 v6, v0
   v_mov_b32 v7, v1
+  s_clause 1
   global_store_b128 v2, v[4:7], s[0:1] offset:0
   global_store_b64 v2, v[0:1], s[0:1] offset:0
   s_waitcnt_vscnt vscnt(0)

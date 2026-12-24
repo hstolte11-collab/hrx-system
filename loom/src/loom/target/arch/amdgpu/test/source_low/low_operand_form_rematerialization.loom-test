@@ -58,8 +58,8 @@ low.func.def target<amdgpu.rdna3.core>(@target) @vop3_literal_reuses_duplicate_r
 amdgpu.target<gfx1100> @target
 
 low.func.def target<amdgpu.rdna3.core>(@target) @vop3_literal_reuses_duplicate_rematerialized_operand(%factor: reg<amdgpu.vgpr>) -> (reg<amdgpu.vgpr>, reg<amdgpu.vgpr>) asm {
+  %addend = v_mov_b32 127
   %kept = v_mov_b32 127
-  %addend_remat = v_mov_b32 127
-  %result = v_mad_u32_u24_src0_lit %addend_remat, %addend_remat, 128
+  %result = v_mad_u32_u24_src0_lit %addend, %addend, 128
   return %kept, %result
 }

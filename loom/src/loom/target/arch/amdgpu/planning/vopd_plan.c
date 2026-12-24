@@ -16,6 +16,7 @@
 #include "loom/ir/ir.h"
 #include "loom/ops/low/ops.h"
 #include "loom/target/arch/amdgpu/encoding/encoding.h"
+#include "loom/target/arch/amdgpu/facts.h"
 #include "loom/target/arch/amdgpu/planning/descriptor_semantics.h"
 #include "loom/target/arch/amdgpu/planning/matrix_coexecution.h"
 #include "loom/target/arch/amdgpu/planning/structural_packet.h"
@@ -1301,14 +1302,18 @@ static void loom_amdgpu_vopd_commit_static_packet(
       quiescent_boundary);
 }
 
-
-static bool loom_amdgpu_vopd_delay_gate_enabled(void) {
-  static int cached = -1;
-  if (cached < 0) {
-    const char* env = getenv("LOOM_VOPD_DELAY_GATE");
-    cached = (env && env[0] != '\0') ? (atoi(env) != 0 ? 1 : 0) : 1;
+// The delay cost model is measured on gfx1151 only, so other processors keep
+// pairing whenever it is legal. LOOM_VOPD_DELAY_GATE=0/1 overrides the default.
+static bool loom_amdgpu_vopd_delay_gate_enabled(
+    const loom_low_resolved_target_t* target) {
+  const char* env = getenv("LOOM_VOPD_DELAY_GATE");
+  if (env != NULL && env[0] != '\0') {
+    return atoi(env) != 0;
   }
-  return cached != 0;
+  const loom_amdgpu_processor_info_t* processor =
+      loom_amdgpu_target_processor_from_resolved_target(target);
+  return processor != NULL &&
+         iree_string_view_equal(processor->name, IREE_SV("gfx1151"));
 }
 
 static bool loom_amdgpu_vopd_vgpr_overlaps(
@@ -1347,7 +1352,9 @@ static bool loom_amdgpu_vopd_pair_is_delay_alu_profitable(
     const loom_low_packet_view_t* first,
     const loom_low_packet_view_t* second,
     const loom_amdgpu_vopd_candidate_pair_t* candidate) {
-  if (!loom_amdgpu_vopd_delay_gate_enabled()) return true;
+  if (!loom_amdgpu_vopd_delay_gate_enabled(&builder->schedule->target)) {
+    return true;
+  }
   if (iree_any_bit_set(candidate->flags, LOOM_AMDGPU_VOPD_PAIR_FLAG_LITERAL)) {
     return false;
   }

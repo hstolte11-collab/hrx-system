@@ -36,10 +36,13 @@ low.func.def target<amdgpu.rdna3_5.core>(@target) @gfx1151_s_clause_and_vopd_wai
   v_dual_mov_b32 v5, 0 :: v_dual_mov_b32 v6, 0
   s_mov_b32 s0, 1985229328
   s_mov_b32 s1, 4275878552
+  s_waitcnt vmcnt(2) lgkmcnt(63)
+  s_delay_alu instid0(VALU_DEP_1) | instskip(SKIP_2) | instid1(VALU_DEP_2)
+  v_dot2_f32_bf16 v5, v1, v2, v5
   s_waitcnt vmcnt(0) lgkmcnt(63)
-  s_delay_alu instid0(VALU_DEP_1) | instskip(NEXT) | instid1(VALU_DEP_1)
-  v_dual_dot2acc_f32_bf16 v5, v1, v2 :: v_dual_dot2acc_f32_bf16 v6, v4, v3
+  v_dot2_f32_bf16 v6, v4, v3, v6
   v_permlane16_b32 v1, v5, s0, s1
+  s_delay_alu instid0(VALU_DEP_2)
   v_permlanex16_b32 v2, v6, s0, s1
   s_delay_alu instid0(VALU_DEP_1) | instid1(VALU_DEP_2)
   v_add_f32 v1, v1, v2
