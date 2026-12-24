@@ -849,6 +849,7 @@ def _cdna_core_overlays(
         _s_getreg_b32_overlay(),
         _s_sendmsg_overlay(),
         _s_sethalt_overlay(),
+        _s_setprio_overlay(),
         _s_trap_overlay(),
         *_cdna_cache_control_overlays(isa_generation=isa_generation),
         _s_waitcnt_overlay(
@@ -1559,6 +1560,7 @@ def _gfx11_core_overlays() -> tuple[AmdgpuDescriptorOverlay, ...]:
         _s_sendmsg_overlay(),
         *(_s_sendmsg_rtn_overlay(bits) for bits in (32, 64)),
         _s_sethalt_overlay(),
+        _s_setprio_overlay(),
         _s_trap_overlay(),
         *_gfx11_cache_control_overlays(),
         _s_waitcnt_overlay(
@@ -2322,6 +2324,7 @@ def _rdna4_core_overlays(
         _s_sendmsg_overlay(),
         *(_s_sendmsg_rtn_overlay(bits) for bits in (32, 64)),
         _s_sethalt_overlay(),
+        _s_setprio_overlay(),
         _s_trap_overlay(),
         *_gfx12_cache_control_overlays(),
         *_gfx12_prefetch_overlays(),

@@ -22,6 +22,13 @@ _SENDMSG_RTN_MESSAGE_IMMEDIATE = Immediate(
     unsigned_max=(2**8) - 1,
 )
 
+_WAVE_PRIORITY_IMMEDIATE = Immediate(
+    "priority",
+    ImmediateKind.UNSIGNED,
+    bit_width=2,
+    unsigned_max=(2**2) - 1,
+)
+
 _PREFETCH_OFFSET_IMMEDIATE = _signed_offset_immediate(24)
 
 # Scalar mutations complete out of order, so later reads depend on their write.
@@ -372,6 +379,29 @@ def _s_sethalt_overlay() -> AmdgpuDescriptorOverlay:
         operands=(),
         immediate_fields=("SIMM16",),
         immediates=(_u32_immediate("reason"),),
+        effects=(_CACHE_CONTROL_EFFECT,),
+        flags=(DescriptorFlag.SIDE_EFFECTING, DescriptorFlag.BARRIER),
+    )
+
+
+def _s_setprio_overlay() -> AmdgpuDescriptorOverlay:
+    # The priority applies to the packets that follow, so its position in the
+    # program is the contract even though it reads and writes no values.
+    return AmdgpuDescriptorOverlay(
+        descriptor_key="amdgpu.s_setprio",
+        instruction_name="S_SETPRIO",
+        mnemonic="s_setprio",
+        encoding_name="ENC_SOPP",
+        semantic_tag="control.wave_priority",
+        schedule_class=_SCHEDULE_MODE_CONTROL,
+        operands=(),
+        immediate_fields=("SIMM16",),
+        immediates=(_WAVE_PRIORITY_IMMEDIATE,),
+        asm_forms=_asm(
+            immediates=("priority",),
+            named_immediates=True,
+            native_assembly_values=(_native_i64_immediate("priority"),),
+        ),
         effects=(_CACHE_CONTROL_EFFECT,),
         flags=(DescriptorFlag.SIDE_EFFECTING, DescriptorFlag.BARRIER),
     )
@@ -826,6 +856,7 @@ __all__ = (
     "_s_sendmsg_overlay",
     "_s_sendmsg_rtn_overlay",
     "_s_sethalt_overlay",
+    "_s_setprio_overlay",
     "_s_set_inst_prefetch_distance_overlay",
     "_s_set_vgpr_msb_descriptor",
     "_s_trap_overlay",

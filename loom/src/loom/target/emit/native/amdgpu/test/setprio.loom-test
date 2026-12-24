@@ -1,0 +1,126 @@
+// Verify S_SETPRIO assembly and native encoding, and that priority changes stay
+// around the packets they were authored to cover.
+// RUN: emit amdgpu-assembly @setprio_gfx942
+
+amdgpu.target<gfx942> @target
+
+low.func.def target<amdgpu.cdna3.core>(@target) @setprio_gfx942() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+  s_setprio 3
+  s_setprio 0
+  s_endpgm
+
+// ====
+
+// RUN: emit amdgpu-native-words @setprio_words_gfx942
+
+amdgpu.target<gfx942> @target
+
+low.func.def target<amdgpu.cdna3.core>(@target) @setprio_words_gfx942() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+0xBF8F0003
+0xBF8F0000
+0xBF810000
+
+// ====
+
+// RUN: emit amdgpu-assembly @setprio_gfx1151
+
+amdgpu.target<gfx1151> @target
+
+low.func.def target<amdgpu.rdna3_5.core>(@target) @setprio_gfx1151() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+  s_setprio 3
+  s_setprio 0
+  s_endpgm
+
+// ====
+
+// RUN: emit amdgpu-native-words @setprio_words_gfx1151
+
+amdgpu.target<gfx1151> @target
+
+low.func.def target<amdgpu.rdna3_5.core>(@target) @setprio_words_gfx1151() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+0xBFB50003
+0xBFB50000
+0xBFB00000
+
+// ====
+
+// RUN: emit amdgpu-assembly @setprio_gfx1201
+
+amdgpu.target<gfx1201> @target
+
+low.func.def target<amdgpu.rdna4.core>(@target) @setprio_gfx1201() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+  s_setprio 3
+  s_setprio 0
+  s_endpgm
+
+// ====
+
+// RUN: emit amdgpu-native-words @setprio_words_gfx1201
+
+amdgpu.target<gfx1201> @target
+
+low.func.def target<amdgpu.rdna4.core>(@target) @setprio_words_gfx1201() asm {
+  s_setprio {priority = 3}
+  s_setprio {priority = 0}
+  return
+}
+
+// ----
+0xBFB50003
+0xBFB50000
+0xBFB00000
+
+// ====
+
+// RUN: emit amdgpu-assembly @setprio_order_gfx1151
+
+amdgpu.target<gfx1151> @target
+
+low.func.def target<amdgpu.rdna3_5.core>(@target) @setprio_order_gfx1151(%lhs: reg<amdgpu.vgpr>, %rhs: reg<amdgpu.vgpr>) -> (reg<amdgpu.vgpr>) asm {
+  %before = v_add_u32 %lhs, %rhs
+  s_setprio {priority = 1}
+  %covered = v_mul_lo_u32 %before, %rhs
+  s_setprio {priority = 0}
+  %after = v_xor_b32 %covered, %lhs
+  return %after
+}
+
+// ----
+  v_add_u32 v2, v1, v0
+  s_setprio 1
+  s_delay_alu instid0(VALU_DEP_1)
+  v_mul_lo_u32 v0, v2, v0
+  s_setprio 0
+  s_delay_alu instid0(VALU_DEP_1)
+  v_xor_b32 v0, v0, v1
+  s_endpgm

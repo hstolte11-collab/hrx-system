@@ -3129,6 +3129,25 @@ def test_feedback_control_descriptors_cover_execution_families() -> None:
             assert descriptor.effects == descriptors["amdgpu.s_sendmsg_rtn_b32"].effects
 
 
+def test_s_setprio_covers_every_core_descriptor_set() -> None:
+    for target, builder in _AMDGPU_CORE_DESCRIPTOR_SET_BUILDERS.items():
+        overlays = {
+            overlay.descriptor_key: overlay for overlay in builder.overlay_rows()
+        }
+        assert "amdgpu.s_setprio" in overlays, target
+        overlay = overlays["amdgpu.s_setprio"]
+        assert overlay.instruction_name == "S_SETPRIO"
+        assert overlay.encoding_name == "ENC_SOPP"
+        assert overlay.operands == ()
+        assert overlay.immediate_fields == ("SIMM16",)
+        assert [
+            (immediate.field_name, immediate.unsigned_max)
+            for immediate in overlay.immediates
+        ] == [("priority", 3)]
+        assert DescriptorFlag.SIDE_EFFECTING in overlay.flags
+        assert DescriptorFlag.BARRIER in overlay.flags
+
+
 def test_scalar_carry_forms_preserve_native_unsigned_addition() -> None:
     for overlays in (
         _gfx940_core_overlays(),
