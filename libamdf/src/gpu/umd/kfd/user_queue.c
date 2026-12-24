@@ -10,10 +10,12 @@
 #include <linux/kfd_ioctl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "libamdf/src/allocator.h"
 #include "libamdf/src/atomics.h"
+#include "libamdf/src/gpu/umd/event.h"
 #include "libamdf/src/gpu/umd/kfd/aql.h"
 #include "libamdf/src/gpu/umd/kfd/buffer.h"
 #include "libamdf/src/gpu/umd/kfd/device.h"
@@ -73,9 +75,20 @@ struct amdf_gpu_umd_user_queue_t {
   amdf_status_t inactivation_status;
   // Whether insufficient scratch pauses for caller service instead of failing.
   bool scratch_service;
+  // Optional KFD signal event for interrupt-driven wait_consumed().
+  amdf_gpu_umd_event_t* wait_event;
   // Sticky native VM, provider, or firmware failure.
   amdf_atomic_uint64_t terminal_status;
 };
+
+static bool amdf_gpu_kfd_irq_wait_enabled(void) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char* env = getenv("HRX_KFD_IRQ_WAIT");
+    enabled = (env == NULL || env[0] == '\0' || atoi(env) != 0) ? 1 : 0;
+  }
+  return enabled != 0;
+}
 
 static amdf_atomic_uint64_t* amdf_gpu_kfd_user_queue_control_value(
     const amdf_gpu_umd_user_queue_t* queue, size_t byte_offset) {
@@ -272,6 +285,10 @@ amdf_status_t amdf_gpu_umd_user_queue_destroy(
       status = queue->native_api->queue_destroy(
           queue->native_api->user_data, queue->device, queue->queue_identifier);
     }
+  }
+  if (queue->wait_event != NULL) {
+    (void)amdf_gpu_umd_event_destroy(queue->wait_event);
+    queue->wait_event = NULL;
   }
   if (amdf_status_is_ok(status)) {
     // Releasing the queue-inaccessible trigger performs the mandatory
@@ -641,6 +658,14 @@ amdf_status_t amdf_gpu_umd_user_queue_create(
   }
 
   if (amdf_status_is_ok(status)) {
+    if (amdf_gpu_kfd_irq_wait_enabled() && device->memory_lock != NULL && device->instance != NULL && device->descriptor > 0) {
+      amdf_gpu_umd_event_result_t wait_event_result = {0};
+      amdf_gpu_umd_event_t* wait_event = NULL;
+      if (amdf_status_is_ok(amdf_gpu_umd_event_create(
+              device, &wait_event, &wait_event_result))) {
+        queue->wait_event = wait_event;
+      }
+    }
     queue->doorbell = (volatile uint64_t*)((uint8_t*)queue->doorbell_mapping +
                                            doorbell_byte_offset);
     const amdf_gpu_umd_user_queue_result_t result = {
@@ -1039,7 +1064,20 @@ amdf_status_t amdf_gpu_umd_user_queue_wait_consumed(
       return amdf_make_api_status(AMDF_STATUS_CODE_DEADLINE_EXCEEDED);
     }
     if (remaining.poll == 0) {
-      amdf_platform_wait_yield();
+      if (queue->wait_event != NULL && amdf_gpu_kfd_irq_wait_enabled()) {
+        // Bounded 1 ms KFD wait avoids busy sched_yield() spin while staying
+        // hang-free even if no command packet explicitly rings wait_event.
+        const uint64_t cap_ns = UINT64_C(1000000);
+        const uint64_t wait_ns =
+            remaining.timeout < cap_ns ? remaining.timeout : cap_ns;
+        const amdf_status_t wait_status =
+            amdf_gpu_umd_event_wait(queue->wait_event, wait_ns);
+        if (amdf_status_code(wait_status) == AMDF_STATUS_CODE_DEVICE_LOST) {
+          return wait_status;
+        }
+      } else {
+        amdf_platform_wait_yield();
+      }
     }
     status = amdf_gpu_umd_user_queue_query_status(queue, &queue_status);
     if (!amdf_status_is_ok(status)) {
