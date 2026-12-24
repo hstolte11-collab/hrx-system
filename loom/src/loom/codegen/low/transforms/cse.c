@@ -6,7 +6,35 @@
 
 #include "loom/codegen/low/transforms/cse.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+static int loom_low_cse_vmov_mode(void) {
+  static int mode = -1;
+  if (mode < 0) {
+    const char* env = getenv("LOOM_VMOV_CSE");
+    mode = (env == NULL || env[0] == '\0') ? 0 : atoi(env);
+  }
+  return mode;
+}
+
+static uint32_t loom_low_cse_vmov_max_distance(void) {
+  static int32_t max_dist = -1;
+  if (max_dist < 0) {
+    const char* env = getenv("LOOM_VMOV_CSE_DIST");
+    max_dist = (env != NULL && env[0] != '\0') ? (int32_t)atoi(env) : 256;
+    if (max_dist < 0) max_dist = 0;
+  }
+  return (uint32_t)max_dist;
+}
+
+typedef struct loom_low_cse_vmov_entry_t {
+  loom_op_t* op;
+  uint32_t descriptor_ordinal;
+  uint32_t op_seq;
+} loom_low_cse_vmov_entry_t;
+
+#define LOOM_LOW_CSE_VMOV_CACHE_CAP 128u
 
 #include "loom/codegen/low/descriptors.h"
 #include "loom/codegen/low/function.h"
@@ -585,6 +613,12 @@ static iree_status_t loom_low_cse_region(
   loom_expression_barriers_t barriers = {0};
   loom_block_t* assignment_block = NULL;
   const loom_op_t* assignment_boundary = NULL;
+  const int vmov_cse_mode = loom_low_cse_vmov_mode();
+  const uint32_t vmov_max_dist = loom_low_cse_vmov_max_distance();
+  loom_low_cse_vmov_entry_t vmov_cache[LOOM_LOW_CSE_VMOV_CACHE_CAP];
+  uint32_t vmov_cache_count = 0;
+  uint32_t vmov_op_seq = 0;
+  loom_block_t* vmov_block = NULL;
   iree_status_t status = iree_ok_status();
   while (iree_status_is_ok(status)) {
     loom_expression_cursor_t cursor;
@@ -616,6 +650,79 @@ static iree_status_t loom_low_cse_region(
       assignment_boundary = cursor.op;
     }
     assignment_block = cursor.op->parent_block;
+    // Intra-block duplicate v_mov_b32 / v_mov_b32_copy CSE (P3.5-3b).
+    if (vmov_cse_mode != 0) {
+      if (cursor.op->parent_block != vmov_block ||
+          cursor.op->region_count != 0 ||
+          iree_any_bit_set(cursor.traits,
+                           LOOM_TRAIT_CALLABLE_BOUNDARY | LOOM_TRAIT_TERMINATOR |
+                               LOOM_TRAIT_CONVERGENT | LOOM_TRAIT_MEMORY_FENCE) ||
+          cursor.op->kind == LOOM_OP_LOW_SCHEDULE_FENCE ||
+          (packet.descriptor != NULL &&
+           iree_any_bit_set(packet.descriptor->flags,
+                            LOOM_LOW_DESCRIPTOR_FLAG_BARRIER |
+                                LOOM_LOW_DESCRIPTOR_FLAG_STATE_ASSIGNMENT |
+                                LOOM_LOW_DESCRIPTOR_FLAG_SIDE_EFFECTING |
+                                LOOM_LOW_DESCRIPTOR_FLAG_TIED_RESULTS))) {
+        vmov_block = cursor.op->parent_block;
+        vmov_cache_count = 0;
+      }
+      ++vmov_op_seq;
+      if (packet.descriptor != NULL && cursor.op->result_count == 1 &&
+          cursor.op->region_count == 0 &&
+          !iree_any_bit_set(packet.descriptor->flags,
+                            LOOM_LOW_DESCRIPTOR_FLAG_SIDE_EFFECTING |
+                                LOOM_LOW_DESCRIPTOR_FLAG_BARRIER)) {
+        const iree_string_view_t dname = loom_low_descriptor_set_string(
+            descriptor_set,
+            loom_low_descriptor_key_string_ref(descriptor_set,
+                                               packet.descriptor));
+        const bool is_vmov_lit =
+            (vmov_cse_mode == 1 || vmov_cse_mode == 3) &&
+            iree_string_view_equal(dname, IREE_SV("amdgpu.v_mov_b32")) &&
+            cursor.op->operand_count == 0;
+        const bool is_vmov_copy =
+            (vmov_cse_mode == 1 || vmov_cse_mode == 2) &&
+            iree_string_view_equal(dname, IREE_SV("amdgpu.v_mov_b32_copy")) &&
+            cursor.op->operand_count == 1;
+        if (is_vmov_lit || is_vmov_copy) {
+          bool matched = false;
+          for (uint32_t vi = 0; vi < vmov_cache_count; ++vi) {
+            const loom_low_cse_vmov_entry_t* e = &vmov_cache[vi];
+            if (e->op != NULL && e->op->parent_block == cursor.op->parent_block &&
+                e->descriptor_ordinal == packet.descriptor_ordinal &&
+                (vmov_op_seq - e->op_seq) <= vmov_max_dist &&
+                loom_expression_equal(module, e->op, cursor.op)) {
+              status = loom_expression_replace(&cursor, cursor.op, e->op);
+              if (iree_status_is_ok(status)) {
+                loom_pass_mark_changed(pass);
+                ++statistics->expressions_eliminated;
+              }
+              matched = true;
+              break;
+            }
+          }
+          if (matched) {
+            continue;
+          }
+          if (vmov_cache_count < LOOM_LOW_CSE_VMOV_CACHE_CAP) {
+            vmov_cache[vmov_cache_count++] = (loom_low_cse_vmov_entry_t){
+                .op = cursor.op,
+                .descriptor_ordinal = packet.descriptor_ordinal,
+                .op_seq = vmov_op_seq,
+            };
+          } else {
+            // Evict oldest slot (circular replacement).
+            vmov_cache[vmov_op_seq % LOOM_LOW_CSE_VMOV_CACHE_CAP] =
+                (loom_low_cse_vmov_entry_t){
+                    .op = cursor.op,
+                    .descriptor_ordinal = packet.descriptor_ordinal,
+                    .op_seq = vmov_op_seq,
+                };
+          }
+        }
+      }
+    }
     const loom_low_cse_packet_identity_t identity = loom_low_cse_analyze_packet(
         descriptor_set, &cursor, &packet, is_assignment, assignment_boundary,
         state_classes);
@@ -662,6 +769,9 @@ static iree_status_t loom_low_cse_region(
           loom_expression_scope_probe(&cursor, candidate.hash, flags);
       loom_expression_entry_t* existing = probe.entry;
       if (existing && existing->metadata >= minimum_epoch) {
+        for (uint32_t vi = 0; vi < vmov_cache_count; ++vi) {
+          if (vmov_cache[vi].op == cursor.op) vmov_cache[vi].op = NULL;
+        }
         status = loom_expression_replace(&cursor, cursor.op, existing->op);
         if (iree_status_is_ok(status)) {
           eliminated = true;
