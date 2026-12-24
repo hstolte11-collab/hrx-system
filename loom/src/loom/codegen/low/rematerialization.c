@@ -1664,3 +1664,107 @@ iree_status_t loom_low_allocation_reconstruct_spills(
   return loom_low_allocation_rematerialize_spill_plans_impl(
       module, table, true, state, emitter, arena, out_result);
 }
+
+iree_status_t loom_low_allocation_rematerialize_sub_cliff_constants(
+    loom_module_t* module, const loom_low_allocation_table_t* table,
+    uint16_t reg_class_id, uint32_t target_ceiling,
+    loom_low_rematerialization_state_t* state,
+    iree_diagnostic_emitter_t emitter, iree_arena_allocator_t* arena,
+    loom_low_rematerialization_batch_result_t* out_result) {
+  *out_result = (loom_low_rematerialization_batch_result_t){0};
+  const loom_liveness_analysis_t* liveness = &table->liveness;
+  if (liveness->value_count == 0 || table->rematerialization_flags == NULL ||
+      target_ceiling == 0) {
+    return iree_ok_status();
+  }
+  uint32_t peak_point = UINT32_MAX;
+  uint32_t peak_end = 0;
+  for (iree_host_size_t i = 0; i < table->assignment_count; ++i) {
+    const loom_low_allocation_assignment_t* a = &table->assignments[i];
+    if (a->location_kind != LOOM_LOW_ALLOCATION_LOCATION_PHYSICAL_REGISTER ||
+        a->descriptor_reg_class_id != reg_class_id) {
+      continue;
+    }
+    const uint32_t end = a->location_base + a->location_count;
+    if (end > peak_end && i < table->unit_point_count) {
+      peak_end = end;
+      peak_point = table->unit_start_points[i];
+    }
+  }
+  if (peak_end <= target_ceiling || peak_point == UINT32_MAX) {
+    return iree_ok_status();
+  }
+  loom_low_rematerialization_candidate_t* candidates = NULL;
+  iree_host_size_t count = 0;
+  iree_host_size_t capacity = 0;
+  const iree_host_size_t kMaxCandidates = 16;
+  for (loom_value_ordinal_t ordinal = 0;
+       ordinal < liveness->value_count && count < kMaxCandidates; ++ordinal) {
+    const uint32_t assignment_index =
+        table->assignment_indices_by_value_ordinal[ordinal];
+    if (assignment_index == UINT32_MAX) continue;
+    const uint8_t flags = table->rematerialization_flags[ordinal];
+    if (!iree_any_bit_set(flags, LOOM_LOW_REMATERIALIZATION_VALUE_ELIGIBLE)) {
+      continue;
+    }
+    const loom_low_allocation_assignment_t* a =
+        &table->assignments[assignment_index];
+    if (a->location_kind != LOOM_LOW_ALLOCATION_LOCATION_PHYSICAL_REGISTER ||
+        a->descriptor_reg_class_id != reg_class_id) {
+      continue;
+    }
+    const loom_liveness_interval_t* interval =
+        &liveness->intervals[liveness->value_interval_indices[ordinal]];
+    if (interval->start_point > peak_point ||
+        interval->end_point <= peak_point) {
+      continue;
+    }
+    const bool is_const_transport = iree_any_bit_set(
+        flags, LOOM_LOW_REMATERIALIZATION_VALUE_CONSTANT_TRANSPORT);
+    const loom_op_t* def_op =
+        loom_value_def_op(loom_module_value(module, interval->value_id));
+    if (!is_const_transport &&
+        (def_op == NULL || def_op->operand_count != 0)) {
+      continue;
+    }
+    const uint16_t block_index = loom_liveness_block_index_at_point(
+        liveness, interval->definition_point);
+    const loom_cfg_block_info_t* block =
+        table->cfg_graph.blocks != NULL ? &table->cfg_graph.blocks[block_index]
+                                        : NULL;
+    if (block != NULL && !block->reachable) continue;
+    if (count == capacity) {
+      IREE_RETURN_IF_ERROR(iree_arena_grow_array(arena, count, count + 1,
+                                                 sizeof(*candidates), &capacity,
+                                                 (void**)&candidates));
+    }
+    candidates[count++] = (loom_low_rematerialization_candidate_t){
+        .value_id = interval->value_id,
+        .definition_point = interval->definition_point,
+        .block_preorder = block != NULL ? block->preorder : 0,
+    };
+  }
+  if (count == 0) {
+    return iree_ok_status();
+  }
+  loom_low_rematerialization_facts_t facts = {
+      .module = module,
+      .value_ids = liveness->value_ids,
+      .value_count = liveness->value_count,
+      .register_requirements = table->register_requirements,
+      .liveness = liveness,
+      .cfg_graph = &table->cfg_graph,
+      .region = liveness->region,
+      .reconstruct_constants = true,
+  };
+  IREE_RETURN_IF_ERROR(loom_low_rematerialization_facts_initialize(
+      &facts, &table->target, table->rematerialization_flags, arena));
+  loom_low_rematerialization_candidate_sort(candidates, count);
+  iree_status_t status = loom_low_rematerialization_apply_batch(
+      module, candidates, count, /*schedule=*/NULL, table, state, arena, &facts,
+      out_result);
+  loom_low_rematerialization_facts_release(&facts);
+  IREE_RETURN_IF_ERROR(status);
+  return loom_low_allocation_rematerialization_emit_summary(
+      table, IREE_SV("sub-cliff"), reg_class_id, out_result, emitter);
+}

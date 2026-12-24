@@ -150,6 +150,15 @@ iree_status_t loom_low_allocation_reconstruct_spills(
     iree_diagnostic_emitter_t emitter, iree_arena_allocator_t* arena,
     loom_low_rematerialization_batch_result_t* out_result);
 
+// Runs one bounded rematerialization batch on constant-transport / 0-operand
+// values in |reg_class_id| whose assignment extends past |target_ceiling|.
+iree_status_t loom_low_allocation_rematerialize_sub_cliff_constants(
+    loom_module_t* module, const loom_low_allocation_table_t* table,
+    uint16_t reg_class_id, uint32_t target_ceiling,
+    loom_low_rematerialization_state_t* state,
+    iree_diagnostic_emitter_t emitter, iree_arena_allocator_t* arena,
+    loom_low_rematerialization_batch_result_t* out_result);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif

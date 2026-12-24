@@ -6,6 +6,7 @@
 
 #include "loom/codegen/low/schedule/pressure.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "iree/base/internal/math.h"
@@ -196,6 +197,76 @@ iree_status_t loom_low_schedule_pressure_initialize(
         state->scratch_arena, reg_class_count,
         sizeof(*out_pressure_state->candidate_delta_touched_reg_class_ids),
         (void**)&out_pressure_state->candidate_delta_touched_reg_class_ids));
+    // Estimate per-function source-order VGPR peak so LOOM_TARGET_VGPR_CEILING
+    // automatically skips kernels whose unavoidable pressure exceeds ceiling+28
+    // (e.g. w1w3_c256_soa 164V and mqa_v5/v6 192V under CEILING=96).
+    {
+      static int32_t init_env_ceiling = -1;
+      if (init_env_ceiling < 0) {
+        const char* env = getenv("LOOM_TARGET_VGPR_CEILING");
+        init_env_ceiling = (env && env[0] != '\0') ? (int32_t)atoi(env) : 96;
+      }
+      if (init_env_ceiling > 0 && state->pressure_cliffs != NULL &&
+          state->pressure_cliffs->cliff_count != 0 &&
+          state->value_domain != NULL && state->values != NULL &&
+          state->nodes != NULL && node_count > 0) {
+        const uint32_t vc = (uint32_t)state->value_domain->value_count;
+        uint16_t vgpr_rc = UINT16_MAX;
+        for (uint16_t rc = 0; rc < reg_class_count; ++rc) {
+          const loom_target_residency_cliff_range_t r =
+              loom_target_residency_direct_resource_cliff_range(
+                  state->pressure_cliffs, rc);
+          if (r.count != 0 &&
+              state->pressure_cliffs->cliffs[r.start + r.count - 1u]
+                      .cliff_units >= 192u) {
+            vgpr_rc = rc;
+            break;
+          }
+        }
+        if (vgpr_rc != UINT16_MAX && vc > 0) {
+          uint32_t* rem = NULL;
+          if (iree_status_is_ok(iree_arena_allocate_array(
+                  state->scratch_arena, vc, sizeof(*rem), (void**)&rem))) {
+            memset(rem, 0, vc * sizeof(*rem));
+            for (uint32_t ni = 0; ni < node_count; ++ni) {
+              const loom_low_schedule_node_t* n = &state->nodes[ni];
+              const loom_value_ordinal_t* ops =
+                  loom_low_schedule_node_const_operand_ordinals(n);
+              for (uint16_t oi = 0; oi < n->operand_count; ++oi) {
+                if (ops[oi] < vc) ++rem[ops[oi]];
+              }
+            }
+            uint64_t live = 0, peak = 0;
+            for (uint32_t ni = 0; ni < node_count; ++ni) {
+                const loom_low_schedule_node_t* n = &state->nodes[ni];
+                const loom_value_ordinal_t* ops =
+                    loom_low_schedule_node_const_operand_ordinals(n);
+                for (uint16_t oi = 0; oi < n->operand_count; ++oi) {
+                  const loom_value_ordinal_t vo = ops[oi];
+                  if (vo < vc && state->values[vo].register_class_id == vgpr_rc &&
+                      rem[vo] > 0 && --rem[vo] == 0) {
+                    const uint64_t u = state->values[vo].unit_count;
+                    live = (live > u) ? (live - u) : 0u;
+                  }
+                }
+                const loom_value_ordinal_t* res =
+                    loom_low_schedule_node_const_result_ordinals(n);
+                for (uint16_t ri = 0; ri < n->result_count; ++ri) {
+                  const loom_value_ordinal_t vo = res[ri];
+                  if (vo < vc && state->values[vo].register_class_id == vgpr_rc &&
+                      rem[vo] > 0) {
+                    live += state->values[vo].unit_count;
+                  }
+                }
+                if (live > peak) peak = live;
+              }
+            if (peak > (uint64_t)init_env_ceiling + 28u) {
+              out_pressure_state->env_vgpr_ceiling_disabled = 1u;
+            }
+          }
+        }
+      }
+    }
     if (state->pressure_cliffs != NULL &&
         state->pressure_cliffs->cliff_count != 0) {
       IREE_RETURN_IF_ERROR(iree_arena_allocate_array(
@@ -607,9 +678,27 @@ static void loom_low_schedule_advance_source_pressure_cliff_floor(
       &pressure_state->first_actionable_pressure_cliff_indices[reg_class_id];
   const uint64_t source_live_units =
       pressure_state->current_live_units_by_reg_class[reg_class_id];
+  static int32_t env_ceiling = -1;
+  if (env_ceiling < 0) {
+    const char* env = getenv("LOOM_TARGET_VGPR_CEILING");
+    env_ceiling = (env && env[0] != '\0') ? (int32_t)atoi(env) : 96;
+  }
+  const bool is_vgpr = range_end > range.start &&
+                       state->pressure_cliffs->cliffs[range_end - 1u].cliff_units >= 192u;
+  if (env_ceiling > 0 && is_vgpr &&
+      source_live_units > (uint64_t)env_ceiling + 28u) {
+    pressure_state->env_vgpr_ceiling_disabled = 1u;
+  }
+  const uint64_t target_cliff =
+      (env_ceiling > 0 && is_vgpr && !pressure_state->env_vgpr_ceiling_disabled)
+          ? (uint64_t)env_ceiling
+          : 0u;
   while (*first_actionable_cliff < range_end &&
          state->pressure_cliffs->cliffs[*first_actionable_cliff].cliff_units <=
-             source_live_units) {
+             source_live_units &&
+         (target_cliff == 0u ||
+          state->pressure_cliffs->cliffs[*first_actionable_cliff].cliff_units <
+              target_cliff)) {
     ++*first_actionable_cliff;
   }
 }

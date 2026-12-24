@@ -6,6 +6,7 @@
 
 #include "loom/codegen/low/transforms/allocation.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "loom/codegen/low/allocation.h"
@@ -417,6 +418,18 @@ static iree_status_t loom_low_materialize_allocation_run_attempts(
       .arena = pass->arena,
       .required_register_values = &required_register_values,
   };
+  static int32_t env_vgpr_ceiling = -1;
+  static int env_sub_cliff_remat = -1;
+  if (env_vgpr_ceiling < 0) {
+    const char* env = getenv("LOOM_TARGET_VGPR_CEILING");
+    env_vgpr_ceiling = (env && env[0] != '\0') ? (int32_t)atoi(env) : 96;
+  }
+  if (env_sub_cliff_remat < 0) {
+    const char* env = getenv("LOOM_SUB_CLIFF_REMAT");
+    env_sub_cliff_remat =
+        (env == NULL || env[0] == '\0' || atoi(env) != 0) ? 1 : 0;
+  }
+  bool sub_cliff_remat_attempted = false;
   bool has_attempt = false;
   for (;;) {
     if (has_attempt) {
@@ -476,7 +489,46 @@ static iree_status_t loom_low_materialize_allocation_run_attempts(
                                                   pass->diagnostic_emitter);
     }
     if (table.spill_plan_count == 0) {
+      if (!sub_cliff_remat_attempted && env_sub_cliff_remat &&
+          env_vgpr_ceiling > 0 && table.physical_extents.ends_by_reg_class != NULL &&
+          table.target.descriptor_set != NULL) {
+        const uint32_t ceiling = (uint32_t)env_vgpr_ceiling;
+        for (uint16_t rc = 0; rc < table.target.descriptor_set->reg_class_count &&
+                              rc < table.physical_extents.count;
+             ++rc) {
+          if (table.target.descriptor_set->reg_classes[rc].allocatable_count <
+              192u) {
+            continue;
+          }
+          const uint32_t extent = table.physical_extents.ends_by_reg_class[rc];
+          if (extent > ceiling && extent <= ceiling + 24u) {
+            sub_cliff_remat_attempted = true;
+            const iree_diagnostic_emitter_t emitter =
+                state && state->emit_spill_diagnostics
+                    ? pass->diagnostic_emitter
+                    : (iree_diagnostic_emitter_t){0};
+            loom_low_rematerialization_batch_result_t sc_result = {0};
+            IREE_RETURN_IF_ERROR(
+                loom_low_allocation_rematerialize_sub_cliff_constants(
+                    module, &table, rc, ceiling, &rematerialization, emitter,
+                    attempt_arena, &sc_result));
+            if (sc_result.rewritten_operand_count != 0) {
+              loom_low_materialize_allocation_statistics_t* statistics =
+                  loom_low_materialize_allocation_statistics(pass);
+              statistics->rematerializations +=
+                  (int64_t)sc_result.cloned_packet_count;
+              loom_pass_mark_changed(pass);
+              goto retry_allocation_loop;
+            }
+          }
+          break;
+        }
+      }
       return iree_ok_status();
+    }
+  retry_allocation_loop:
+    if (table.spill_plan_count == 0) {
+      continue;
     }
     if (rematerialization_iteration_limit == 0) {
       if (table.liveness.value_count == IREE_HOST_SIZE_MAX) {

@@ -77,6 +77,9 @@ struct loom_low_schedule_pressure_state_t {
   // First target pressure cliff above the source-order pressure ceiling,
   // indexed by descriptor register-class ID.
   uint32_t* first_actionable_pressure_cliff_indices;
+  // Non-zero when LOOM_TARGET_VGPR_CEILING is unreachable for this function
+  // (estimated initial source-order VGPR peak > ceiling + 28).
+  uint8_t env_vgpr_ceiling_disabled;
   // Register-class IDs seen with live pressure in the current block.
   uint16_t* block_reg_class_ids;
   // True when a register class is present in block_reg_class_ids.

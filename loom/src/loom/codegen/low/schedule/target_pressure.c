@@ -6,6 +6,7 @@
 
 #include "loom/codegen/low/schedule/target_pressure.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "iree/base/internal/math.h"
@@ -303,7 +304,22 @@ static void loom_low_schedule_score_candidate_pressure_cliffs_for_class(
   // Protect target tiers that the source order preserves. Cliffs already
   // crossed by the authored function are excluded so greedy local decisions
   // do not attempt a global residency recovery.
-  const uint32_t penalty = initial_tier - evaluation.tier;
+  static int32_t env_ceiling = -1;
+  if (env_ceiling < 0) {
+    const char* env = getenv("LOOM_TARGET_VGPR_CEILING");
+    env_ceiling = (env && env[0] != '\0') ? (int32_t)atoi(env) : 96;
+  }
+  uint32_t penalty = initial_tier - evaluation.tier;
+  if (env_ceiling > 0 && !pressure_state->env_vgpr_ceiling_disabled &&
+      delta_units > 0 && cliff_end > range.start &&
+      state->pressure_cliffs->cliffs[cliff_end - 1u].cliff_units >= 192u) {
+    const uint64_t reserve =
+        ((uint64_t)env_ceiling > 4u) ? ((uint64_t)env_ceiling - 4u) : 0u;
+    if (projected_live_units > reserve) {
+      penalty = iree_math_saturating_add_u32(
+          penalty, 1u + (uint32_t)((projected_live_units - reserve) / 4u));
+    }
+  }
   score->pressure_cliff_penalty =
       iree_math_saturating_add_u32(score->pressure_cliff_penalty, penalty);
   if (penalty != 0) {

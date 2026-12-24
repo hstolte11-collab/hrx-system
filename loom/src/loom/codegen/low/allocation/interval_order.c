@@ -7,7 +7,18 @@
 #include "loom/codegen/low/allocation/interval_order.h"
 
 #include "loom/codegen/low/allocation/live_range.h"
+#include <stdlib.h>
+
 #include "loom/util/adaptive_sort.h"
+
+static bool loom_low_allocation_pack_wide_first_enabled(void) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char* env = getenv("LOOM_RA_WIDE_FIRST");
+    enabled = (env != NULL && env[0] != '\0' && atoi(env) != 0) ? 1 : 0;
+  }
+  return enabled != 0;
+}
 
 static bool loom_low_allocation_interval_order_less(
     const loom_low_allocation_interval_order_entry_t* lhs,
@@ -17,6 +28,10 @@ static bool loom_low_allocation_interval_order_less(
   }
   if (lhs->topology_rank != rhs->topology_rank) {
     return lhs->topology_rank < rhs->topology_rank;
+  }
+  if (loom_low_allocation_pack_wide_first_enabled() &&
+      lhs->interval->unit_count != rhs->interval->unit_count) {
+    return lhs->interval->unit_count > rhs->interval->unit_count;
   }
   if (lhs->interval->end_point != rhs->interval->end_point) {
     return lhs->interval->end_point < rhs->interval->end_point;
